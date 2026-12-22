@@ -65,7 +65,7 @@ class Foshk(SmartPlugin):
         self.data_dict = dict()                                            # dict to hold all live data gotten from weather station gateway via post, api and http
         self.gateway = None                                                # driver object
         self.alive = False                                                 # plugin alive
-        self.pickle_filepath = f"{os.getcwd()}/var/plugin_data/{self.get_shortname()}"
+        self.pickle_filepath = f"{os.getcwd()}/var/plugin_data/{self.get_fullname()}"
         self.shtime = Shtime.get_instance()
 
         # get the parameters for the plugin (as defined in metadata plugin.yaml):
