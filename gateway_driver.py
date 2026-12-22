@@ -99,7 +99,7 @@ class GatewayDriver(GatewayDevice):
     #############################################################
 
     def get_current_api_data(self) -> None:
-        """Get all current sensor data from API and put it to queue.
+        """Get all current sensor data from API and process it.
 
         Return current sensor data, battery state data and signal state data for each sensor. The current sensor data consists of sensor data
         available through multiple API api_commands. Each API command response is parsed and the results accumulated in a dictionary. Battery and signal
@@ -148,11 +148,11 @@ class GatewayDriver(GatewayDevice):
         if DebugLogConfig.gateway:
             self.logger.debug(f"{parsed_data=}")
 
-        # put parsed data to queue
-        self._plugin_instance.data_queue.put(('api', self._post_process_data(parsed_data, True)))
+        # hand over parsed data
+        self._plugin_instance.process_data('api', self._post_process_data(parsed_data, True))
 
     def get_current_http_data(self) -> None:
-        """Get all current sensor data from HTTP Get request and put it to queue."""
+        """Get all current sensor data from HTTP Get request and process it."""
         
         parsed_data = self.http.get_livedata()
         if not parsed_data:
@@ -160,14 +160,14 @@ class GatewayDriver(GatewayDevice):
         if DebugLogConfig.gateway:
             self.logger.debug(f"live_http_data={parsed_data}")
 
-        self._plugin_instance.data_queue.put(('http', self._post_process_data(parsed_data)))
+        self._plugin_instance.process_data('http', self._post_process_data(parsed_data))
 
     def get_current_tcp_data(self, parsed_data: dict) -> None:
-        """callback function for already parsed live data from tcp upload and put it to queue."""
+        """callback function for already parsed live data from tcp upload and process it."""
 
         if DebugLogConfig.gateway:
             self.logger.debug(f"POST: {parsed_data=}")
-        self._plugin_instance.data_queue.put(('post', self._post_process_data(parsed_data)))
+        self._plugin_instance.process_data('post', self._post_process_data(parsed_data))
         
     def _post_process_data(self, data: dict, master: bool = False) -> dict:
 

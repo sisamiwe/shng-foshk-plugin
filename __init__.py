@@ -37,7 +37,7 @@
 # API: https://osswww.ecowitt.net/uploads/20220407/WN1900%20GW1000,1100%20WH2680,2650%20telenet%20v1.6.4.pdf
 
 import os
-import queue
+import threading
 import pickle
 
 from lib.model.smartplugin import SmartPlugin
@@ -52,7 +52,7 @@ from .utility import *
 class Foshk(SmartPlugin):
     """Main class of the Plugin. Does all plugin specific stuff and provides the update functions for the items."""
 
-    PLUGIN_VERSION = '1.3.3'
+    PLUGIN_VERSION = '2.0.0'
 
     def __init__(self, sh):
         """Initializes the plugin"""
@@ -61,15 +61,12 @@ class Foshk(SmartPlugin):
         super().__init__()
 
         # define variables and attributes
-        self.data_queue = queue.Queue()                                    # Queue containing all polled data
+        self._data_lock = threading.RLock()                                # serialises processing of received data
         self.data_dict = dict()                                            # dict to hold all live data gotten from weather station gateway via post, api and http
         self.gateway = None                                                # driver object
         self.alive = False                                                 # plugin alive
         self.pickle_filepath = f"{os.getcwd()}/var/plugin_data/{self.get_shortname()}"
         self.shtime = Shtime.get_instance()
-
-        # get pause item path
-        self._pause_item_path = self.get_parameter_value('pause_item')
 
         # get the parameters for the plugin (as defined in metadata plugin.yaml):
         gateway_address = self.get_parameter_value('Gateway_IP')
@@ -145,6 +142,8 @@ class Foshk(SmartPlugin):
         if self.gateway.http:
             self.scheduler_add('poll_http', self._poll_http, cycle=self.gw_config.api_data_cycle, cron=self.gw_config.api_data_crontab)
 
+        self.alive = True
+
         self.gateway.run()
         self._update_gateway_meta_data()
 
@@ -152,17 +151,12 @@ class Foshk(SmartPlugin):
         if self._pause_item:
             self._pause_item(False, self.get_fullname())
 
-        self.alive = True
-
-        self.logger.debug('Start consuming queue')
-        self._work_data_queue()
-
     def stop(self):
         """Stop method for the plugin"""
 
         self.alive = False
-        self.gateway.stop()
         self.scheduler_remove_all()
+        self.gateway.stop()
         self.gateway.save_all_relevant_data()
 
     def parse_item(self, item):
@@ -179,13 +173,6 @@ class Foshk(SmartPlugin):
                         with the item, caller, source and dest as arguments and in case of the knx plugin the value
                         can be sent to the knx with a knx write function within the knx plugin.
         """
-
-        # check for pause item
-        if item.property.path == self._pause_item_path:
-            self.logger.debug(f'pause item {item.property.path} registered')
-            self._pause_item = item
-            self.add_item(item, updating=True)
-            return self.update_item
 
         if self.has_iattr(item.conf, 'foshk_attribute'):
             foshk_attribute = (self.get_iattr_value(item.conf, 'foshk_attribute')).lower()
@@ -210,8 +197,8 @@ class Foshk(SmartPlugin):
             else:
                 source = 'api'
 
-            item_config_data_dict = {'foshk_attribute': foshk_attribute, 'source': source, 'match': f'{source}.{foshk_attribute}'}
-            self.add_item(item, config_data_dict=item_config_data_dict, mapping=None)
+            item_config_data_dict = {'foshk_attribute': foshk_attribute, 'source': source}
+            self.add_item(item, config_data_dict=item_config_data_dict, mapping=f'{source}.{foshk_attribute}')
 
             if foshk_attribute.startswith('set'):
                 return self.update_item
@@ -230,16 +217,7 @@ class Foshk(SmartPlugin):
         :param dest: if given it represents the dest
         """
 
-        # check for pause item
-        if item is self._pause_item and caller != self.get_shortname():
-            self.logger.debug(f'pause item changed to {item()}')
-            if item() and self.alive:
-                self.stop()
-            elif not item() and not self.alive:
-                self.run()
-            return
-
-        if self.alive and caller != self.get_shortname():
+        if self.alive and caller != self.get_fullname():
             self.logger.info(f"Update item: {item.property.path}, item has been changed outside this plugin")
 
             if self.has_iattr(item.conf, 'foshk_attribute'):
@@ -273,20 +251,23 @@ class Foshk(SmartPlugin):
         self._update_data_dict(data=data, source='api')
         self._update_item_values(data=data, source='api')
 
-    def _work_data_queue(self) -> None:
-        """Works the data-queue where all gathered data were placed"""
+    def process_data(self, source: str, data: dict) -> None:
+        """
+        Store received data and update the connected items
 
-        while self.alive:
-            try:
-                queue_entry = self.data_queue.get(True, 10)
-            except queue.Empty:
-                pass
-            else:
-                source, data = queue_entry
-                if DebugLogConfig.main_class:
-                    self.logger.debug(f"{source=}, {data=}")
-                self._update_data_dict(data=data, source=source)
-                self._update_item_values(data=data, source=source)
+        Called by the threads which receive data, one packet is processed at a time.
+
+        :param source: source the data come from
+        :param data: received data
+        """
+
+        with self._data_lock:
+            if not self.alive:
+                return
+            if DebugLogConfig.main_class:
+                self.logger.debug(f"{source=}, {data=}")
+            self._update_data_dict(data=data, source=source)
+            self._update_item_values(data=data, source=source)
 
     def _update_item_values(self, data: dict, source: str) -> None:
         """
@@ -299,7 +280,7 @@ class Foshk(SmartPlugin):
         self.logger.debug(f"Called with {source=}")
 
         for foshk_attribute in data:
-            item_list = self.get_item_list(filter_key='match', filter_value=f'{source}.{foshk_attribute}')
+            item_list = self.get_items_for_mapping(f'{source}.{foshk_attribute}')
 
             if DebugLogConfig.main_class:
                 self.logger.debug(f"Working {foshk_attribute=}")
@@ -320,7 +301,7 @@ class Foshk(SmartPlugin):
                 item_config = self.get_item_config(item)
                 item_config.update({'value': value})
                 # update item value
-                item(value, self.get_shortname(), source)
+                item(value, self.get_fullname(), source)
 
         if DebugLogConfig.main_class:
             self.logger.debug(f"Updating item values finished")
