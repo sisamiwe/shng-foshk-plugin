@@ -135,11 +135,9 @@ class GatewayDevice(object):
             data = None
             stop_time = None
 
-        if stop_time and (int(time.time()) - stop_time) > self.pickle_data_validity_time:
-            self.logger.info("Saved pressure data from pickle are expired. Start from scratch.")
-            data = None
-
         if data and isinstance(data, dict):
+            if stop_time:
+                self._reset_outdated_sun_time(data, stop_time)
             return data
 
         self.logger.info("Unable to load sun_time data from pickle. Start with empty dict.")
@@ -152,6 +150,31 @@ class GatewayDevice(object):
         start_value = 0
         sun_times = {'hour': (hour, start_value), 'day': (day, start_value), 'week': (week, start_value), 'month': (month, start_value), 'year': (year, start_value), 'last': (ts, start_value)}
         return sun_times
+
+    @staticmethod
+    def _reset_outdated_sun_time(sun_time: dict, stop_time: int) -> None:
+        """
+        Reset the sun duration counters whose period ended since the data was saved
+
+        :param sun_time: dict with sun time data, modified in place
+        :param stop_time: timestamp of saving the data
+        """
+
+        now = int(time.time())
+        stopped = datetime.fromtimestamp(stop_time)
+        current = datetime.fromtimestamp(now)
+        periods = {'hour': lambda t: (t.date(), t.hour),
+                   'day': lambda t: t.date(),
+                   'week': lambda t: t.isocalendar()[:2],
+                   'month': lambda t: (t.year, t.month),
+                   'year': lambda t: t.year}
+
+        for name, period in periods.items():
+            if period(stopped) != period(current):
+                sun_time[name] = (sun_time[name][0], 0)
+
+        # the time the plugin was not running must not count as sunshine
+        sun_time['last'] = (now, sun_time['last'][1])
 
     def save_all_relevant_data(self):
 
@@ -170,11 +193,17 @@ class GatewayDevice(object):
         if DataPoints.OUTTEMP[0] in data:
 
             if DataPoints.WINDSPEED[0] in data:
-                data[DataPoints.FEELS_LIKE[0]] = get_windchill_index(data[DataPoints.OUTTEMP[0]], data[DataPoints.WINDSPEED[0]], units='metric')
-                data[DataPoints.HEATINDEX[0]] = get_heat_index(data[DataPoints.OUTTEMP[0]], data[DataPoints.WINDSPEED[0]], units='metric')
+                temperature = data[DataPoints.OUTTEMP[0]]
+                # sensor data is in m/s, the metric formulas expect km/h
+                wind_kmh = data[DataPoints.WINDSPEED[0]] * 3.6
+                data[DataPoints.FEELS_LIKE[0]] = get_windchill_index(temperature, wind_kmh, units='metric')
 
-                if data.keys() >= {DataPoints.OUTHUMI[0]}:
-                    data[DataPoints.FEELS_LIKE[0]] = get_feels_like_temperature(temperature=data[DataPoints.OUTTEMP[0]], humidity_rel=DataPoints.OUTHUMI[0], wind_speed=data[DataPoints.WINDSPEED[0]], units='metric')
+                if DataPoints.OUTHUMI[0] in data:
+                    humidity = data[DataPoints.OUTHUMI[0]]
+                    self.logger.debug(f"{temperature=}, {humidity=}, {wind_kmh=}")
+                    data[DataPoints.HEATINDEX[0]] = get_heat_index(temperature, humidity, units='metric')
+                    data[DataPoints.FEELS_LIKE[0]] = get_feels_like_temperature(temperature, humidity, wind_kmh, units='metric')
+
             if DataPoints.OUTHUMI[0] in data:
                 dewpt_c = get_dew_point(temperature=data[DataPoints.OUTTEMP[0]], humidity_rel=data[DataPoints.OUTHUMI[0]], units='metric')
                 data[DataPoints.OUTDEWPT[0]] = dewpt_c
@@ -248,21 +277,24 @@ class GatewayDevice(object):
 
             # calculation for x hour
             if pos_xh_ago >= 0:
-                self.logger.debug(f"calculate {x}h ago with {pos_xh_ago=}")
-                time_xh_ago, air_pressure_rel_xh_ago = self.pressure_3h[pos_xh_ago]
-                air_pressure_rel_diff_xh_ago = round(air_pressure_rel - air_pressure_rel_xh_ago, 1)
-                air_pressure_rel_trend_xh_ago = self.get_trend(self.pressure_3h, pos_xh_ago, pos_current)
-                air_pressure_rel_trend_xh_ago_str = VALUES[air_pressure_rel_trend_xh_ago]
+                try:
+                    self.logger.debug(f"calculate {x}h ago with {pos_xh_ago=}")
+                    time_xh_ago, air_pressure_rel_xh_ago = self.pressure_3h[pos_xh_ago]
+                    air_pressure_rel_diff_xh_ago = round(air_pressure_rel - air_pressure_rel_xh_ago, 1)
+                    air_pressure_rel_trend_xh_ago = self.get_trend(self.pressure_3h, pos_xh_ago, pos_current)
+                    air_pressure_rel_trend_xh_ago_str = VALUES[air_pressure_rel_trend_xh_ago]
 
-                data[f'{DataPoints.AIR_PRESSURE_REL_DIFF_xh[0]}_{x}h'] = air_pressure_rel_diff_xh_ago
-                data[f'{DataPoints.AIR_PRESSURE_REL_TREND_xh[0]}_{x}h'] = air_pressure_rel_trend_xh_ago_str
+                    data[f'{DataPoints.AIR_PRESSURE_REL_DIFF_xh[0]}_{x}h'] = air_pressure_rel_diff_xh_ago
+                    data[f'{DataPoints.AIR_PRESSURE_REL_TREND_xh[0]}_{x}h'] = air_pressure_rel_trend_xh_ago_str
 
-                self.pressure_last['diff'].update({f'{x}': air_pressure_rel_diff_xh_ago})
-                self.pressure_last['trend'].update({f'{x}': air_pressure_rel_trend_xh_ago_str})
+                    self.pressure_last['diff'].update({f'{x}': air_pressure_rel_diff_xh_ago})
+                    self.pressure_last['trend'].update({f'{x}': air_pressure_rel_trend_xh_ago_str})
 
-                # add weather forecast
-                if x == 3:
-                    data[DataPoints.WEATHER_FORECAST_TEXT[0]] = get_weather_forecast(air_pressure_rel_diff_xh_ago, self.gw_config.lang)
+                    # add weather forecast
+                    if x == 3:
+                        data[DataPoints.WEATHER_FORECAST_TEXT[0]] = get_weather_forecast(air_pressure_rel_diff_xh_ago, self.gw_config.lang)
+                except Exception:
+                    pass
 
     def add_sun_duration(self, data) -> None:
         """
@@ -579,7 +611,7 @@ class GatewayDevice(object):
             storm_warning_3h = True
 
         if storm_warning_3h or storm_warning_1h:
-            if self.storm_warning_start_time == 0:
+            if not self.storm_warning_start_time:
                 self.storm_warning_start_time = now
             self.logger.info(f"storm warning active since air pressure difference is above warning limit.")
             self.logger.debug(f"{storm_warning_1h=}, {storm_warning_3h=}")
@@ -632,17 +664,14 @@ class GatewayDevice(object):
                 if batterycheck != '':
                     batterycheck += ', '
                 batterycheck += key
-        # check result, create log entry data field
-        if batterycheck != "":
-            data['battery_warning'] = False
-            if not self.battery_warning:
-                self.logger.warning(f"<WARNING> Battery level for sensor(s) {batterycheck} is critical - please swap battery")
-                self.battery_warning = True
-                data['battery_warning'] = True
-        elif self.battery_warning:
+        # check result, log changes and set data field
+        critical = batterycheck != ""
+        if critical and not self.battery_warning:
+            self.logger.warning(f"<WARNING> Battery level for sensor(s) {batterycheck} is critical - please swap battery")
+        elif not critical and self.battery_warning:
             self.logger.info("<OK> Battery level for all sensors is ok again")
-            self.battery_warning = False
-            data['battery_warning'] = False
+        self.battery_warning = critical
+        data['battery_warning'] = critical
 
     def check_sensors(self, data: dict, connected_sensors: list, missing_count: int = 2) -> None:
         """

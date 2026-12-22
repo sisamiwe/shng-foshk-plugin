@@ -162,11 +162,12 @@ def get_windchill_index(temperature: float, wind_speed: float, units: str = 'imp
         V = wind_speed
 
     if T <= 50 and V >= 3:
+        # NWS coefficients for °F and mph
         WCI = math.fsum([
-            13.12,
+            35.74,
             0.6215 * T,
-            -11.37 * math.pow(V, 0.16),
-            0.3965 * T * math.pow(V, 0.16),
+            -35.75 * math.pow(V, 0.16),
+            0.4275 * T * math.pow(V, 0.16),
         ])
     else:
         WCI = T
@@ -271,7 +272,7 @@ def get_feels_like_temperature(temperature: float, humidity_rel: float, wind_spe
         # Heat Index for High temp cases
         FEELS_LIKE = get_heat_index(T, humidity_rel, units='imperial')
     else:
-        FEELS_LIKE = temperature
+        FEELS_LIKE = T
 
     if units == 'metric':
         return round(env.f_to_c(FEELS_LIKE), 1)
