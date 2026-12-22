@@ -197,6 +197,7 @@ class WebInterface(SmartPluginWebIf):
             ('Systemparameter', lambda: list(api.get_system_params().items())),
             ('Eigener Server', custom_server),
             ('Kalibrierung', lambda: list(api.get_calibration_coefficient().items())),
+            ('Kalibrierung Offsets', lambda: list(api.get_offset_calibration().items())),
             ('Kalibrierung Mehrkanal-Sensoren', lambda: per_channel(api.get_mulch_offset())),
             ('Kalibrierung Bodenfeuchte', lambda: per_channel(api.get_soil_calibration())),
             ('Kalibrierung PM2.5', lambda: [(ch + 1, value) for ch, value in api.get_pm25_offset().items()]),

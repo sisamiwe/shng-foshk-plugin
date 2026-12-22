@@ -3,6 +3,10 @@
 #########################################################################
 #  Copyright 2022-      Michael Wenzel              wenzel_michael@web.de
 #########################################################################
+#  Based on the Ecowitt Gateway driver for WeeWX
+#  https://github.com/weewx-contrib/weewx-gw1000
+#  Copyright (C) 2020-2024 Gary Roderick, GNU General Public License v3 or later
+#########################################################################
 #  This file is part of SmartHomeNG.
 #  https://www.smarthomeNG.de
 #  https://knx-user-forum.de/forum/supportforen/smarthome-py
@@ -330,9 +334,12 @@ class GatewayDevice(object):
 
         :param data: dict of parsed Ecowitt Gateway data
         """
-        # Maybe ToDo: In GW2000 gateway with WS90 (Wittboy) there is UV Index present (0x17) and Solarradiation (0x15)
-        if DataPoints.LIGHT[0] not in data and DataPoints.UV[0] in data:
-            data.update({DataPoints.LIGHT[0]: solar_rad_to_brightness(data[DataPoints.UV[0]])})
+        light, radiation = DataPoints.LIGHT[0], DataPoints.SOLARRADIATION[0]
+        # the upload contains the solar radiation, the API only the brightness
+        if light not in data and data.get(radiation) is not None:
+            data[light] = solar_rad_to_brightness(data[radiation])
+        elif radiation not in data and data.get(light) is not None:
+            data[radiation] = round(data[light] / S2B, 1)
 
     def get_cumulative_rain_field(self, data: dict) -> None:
         """Determine the cumulative rain field used to derive field 'rain'.
@@ -718,10 +725,7 @@ class GatewayDevice(object):
         """
         :param data: data dict having sensor information
         """
-        # Maybe ToDo: In GW2000 with WS90 (Wittboy) there ist solarradiation (0x15) and UV index present but not UV
-        solar_radiation = data.get(DataPoints.UV[0])
-        if not solar_radiation:
-            solar_radiation = data.get(DataPoints.SOLARRADIATION[0])
+        solar_radiation = data.get(DataPoints.SOLARRADIATION[0])
 
         if not solar_radiation:
             return

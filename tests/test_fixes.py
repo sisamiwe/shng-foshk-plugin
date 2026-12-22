@@ -177,3 +177,37 @@ def test_uploaded_lightning_values_are_parsed(plugin):
     data = parser.parse_live_data('dateutc=2026-12-22+10:00:00&lightning_num=0&lightning=&lightning_time=', 'x')
     assert data['lightningcount'] == 0
     assert 'lightningdist' not in data and 'lightningdettime' not in data
+
+
+def test_api_data_gets_the_solar_radiation_from_the_brightness():
+    data = {'light': 4398.0, 'uv': 3.3}
+    GatewayDevice.add_light_data(data)
+    assert data == {'light': 4398.0, 'uv': 3.3, 'solarradiation': 34.7}
+
+    data = {'solarradiation': 100}
+    GatewayDevice.add_light_data(data)
+    assert data['light'] == 12670
+
+
+def test_sun_duration_is_calculated_from_the_solar_radiation_of_the_api(plugin):
+    driver = GatewayDriver.__new__(GatewayDriver)
+    driver.logger, driver.gw_config = plugin.logger, plugin.gw_config
+    driver.gw_config.show_sensor_warning = driver.gw_config.show_battery_warning = False
+    driver.gw_config.show_storm_warning = driver.gw_config.show_leakage_warning = False
+    driver.rain_mapping_confirmed, driver.last_lightning = True, {}
+    driver.thunderstorm_warning = False
+    for name in ('calculate_rain', 'add_wind_avg', 'add_pressure_trend', 'add_temp_data', 'add_wind_data'):
+        setattr(driver, name, MagicMock())
+    seen = {}
+    driver.add_sun_duration = lambda data: seen.update(data)
+
+    driver._post_process_data({'light': 126700.0, 'uv': 3.3}, 'api')
+
+    assert seen['solarradiation'] == 1000
+
+
+def test_uploaded_solar_radiation_and_hourly_rain_keep_their_meaning(plugin):
+    data = TcpParser(plugin).parse_live_data('dateutc=2026-12-22+10:00:00&solarradiation=34.7&hourlyrainin=0', 'x')
+    assert data['solarradiation'] == 34.7
+    assert data['rain_hour'] == 0
+    assert 'uv' not in data

@@ -79,7 +79,7 @@ class MasterKeys:
     TEMP = 'temp'
     TIME = 'datetime'
     TIMESTAMP = 'ts'
-    UV = 'solarradiation'
+    UV = 'uv'
     UVI = 'uvi'
     WH24 = 'wh24'
     WH25 = 'wh25'
@@ -155,7 +155,8 @@ class DataPoints:
     GUSTSPEED: tuple = (MasterKeys.GUSTSPEED, 'Böengeschwindigkeit', 'm/s')                                                             # 0x0C // 2 //
     RAINEVENT: tuple = (MasterKeys.RAIN_EVENT, 'kumulierte Regenmenge des aktuellen Regenevents', 'mm')                                 # 0x0D // 2 //
     RAINRATE: tuple = (MasterKeys.RAIN_RATE, 'Regenmenge pro Zeit des aktuellen Regenevents', 'mm/h')                                   # 0x0E // 2 //
-    RAINHOUR: tuple = (MasterKeys.RAIN_HOUR, 'kumulierte Regenmenge der aktuellen Stunde', 'mm')                                        # 0x0F // 2 //
+    RAINGAIN: tuple = (MasterKeys.RAIN_GAIN, 'Kalibrierfaktor des Regenmessers', '-')                                                                    # 0x0F // 2 //
+    RAINHOUR: tuple = (MasterKeys.RAIN_HOUR, 'kumulierte Regenmenge der aktuellen Stunde', 'mm')                                        # upload only
     RAINDAY: tuple = (MasterKeys.RAIN_DAY, 'kumulierte Regenmenge des aktuellen Tages', 'mm')                                           # 0x10 // 2 //
     RAINWEEK: tuple = (MasterKeys.RAIN_WEEK, 'kumulierte Regenmenge der aktuellen Woche', 'mm')                                         # 0x11 // 2 //
     RAINMONTH: tuple = (MasterKeys.RAIN_MONTH, 'kumulierte Regenmenge des aktuellen Monats', 'mm')                                      # 0x12 // 4 //
@@ -163,7 +164,7 @@ class DataPoints:
     RAINTOTALS: tuple = (MasterKeys.RAIN_TOTALS, 'kumulierte Regenmenge seit Inbetriebnahme bzw. Reset', 'mm')                          # 0x14 // 4 //
     LIGHT: tuple = (MasterKeys.LIGHT, 'Helligkeit', 'lux')                                                                              # 0x15 // 4 //
     SOLARRADIATION: tuple = (MasterKeys.SOLARRADIATION, 'Sonneneinstrahlung', 'W/m²')                                                   # 0x15 // 4 //
-    UV: tuple = (MasterKeys.UV, 'UV Strahlung', 'uW/m2')                                                                                # 0x16 // 2 //
+    UV: tuple = (MasterKeys.UV, 'UV Strahlung', 'W/m²')                                                                                 # 0x16 // 2 //
     UVI: tuple = (MasterKeys.UVI, 'UV-Index', '0-15')                                                                                   # 0x17 // 1 //
     TIME: tuple = (MasterKeys.TIME, 'Datetime', None)                                                                                   # 0x18 // 6 //
     DAYLWINDMAX: tuple = (MasterKeys.DAYLWINDMAX, 'max. Windböengeschwindigkeit des Tages', 'm/s')                                      # 0X19 // 2 //

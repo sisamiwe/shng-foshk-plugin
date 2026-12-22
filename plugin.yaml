@@ -204,6 +204,7 @@ item_attributes:
             - rain
             - rain_day
             - rain_event
+            - rain_gain
             - rain_hour
             - rain_month
             - rain_priority
@@ -274,6 +275,7 @@ item_attributes:
             - temp16
             - temp17
             - thunderstorm_warning
+            - uv
             - uvi
             - weather_forecast_txt
             - weather_txt
@@ -507,6 +509,7 @@ item_attributes:
             - Regenmenge
             - kumulierte Regenmenge des aktuellen Tages
             - kumulierte Regenmenge des aktuellen Regenevents
+            - Kalibrierfaktor des Regenmessers
             - kumulierte Regenmenge der aktuellen Stunde
             - kumulierte Regenmenge des aktuellen Monats
             - Verwendung des Regensensors
@@ -552,7 +555,7 @@ item_attributes:
             - Bodentemperatur
             - Bodentemperatur
             - Bodentemperatur
-            - UV Strahlung
+            - Sonneneinstrahlung
             - Sturmwarnung
             - Sonnenstunden am aktuellen Tag *Berechnung im Plugin
             - Sonnenminuten in der aktuellen Stunde *Berechnung im Plugin
@@ -577,6 +580,7 @@ item_attributes:
             - Temperatur
             - Temperatur am CO2 Sensor
             - Gewitterwarnung
+            - UV Strahlung
             - UV-Index
             - Beschreibung des Wetterausblicks als Text *Berechnung im Plugin
             - Beschreibung des aktuellen Wetters als Text *Berechnung im Plugin
@@ -922,6 +926,12 @@ item_structs:
             foshk_attribute: solarradiation
             database: ..:my_database
             database_maxage: ..:my_database_maxage
+        uv:
+            name: UV Strahlung
+            type: num
+            foshk_attribute: uv
+            database: ..:my_database
+            database_maxage: ..:my_database_maxage
         uvi:
             name: UV Index
             type: num
@@ -1036,6 +1046,8 @@ item_structs:
             name: Regenmenge der aktuellen Stunde
             type: num
             foshk_attribute: rain_hour
+            # the API has no value for the running hour
+            foshk_datasource: post
         day:
             name: Regenmenge des aktuellen Tages
             type: num

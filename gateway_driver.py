@@ -3,6 +3,10 @@
 #########################################################################
 #  Copyright 2022-      Michael Wenzel              wenzel_michael@web.de
 #########################################################################
+#  Based on the Ecowitt Gateway driver for WeeWX
+#  https://github.com/weewx-contrib/weewx-gw1000
+#  Copyright (C) 2020-2024 Gary Roderick, GNU General Public License v3 or later
+#########################################################################
 #  This file is part of SmartHomeNG.
 #  https://www.smarthomeNG.de
 #  https://knx-user-forum.de/forum/supportforen/smarthome-py
@@ -179,6 +183,9 @@ class GatewayDriver(GatewayDevice):
         if DataPoints.TIME[0] not in data:
             packet[DataPoints.TIME[0]] = datetime.now().replace(microsecond=0)
             
+        # complete brightness and solar radiation, the sun duration needs the latter
+        self.add_light_data(data)
+
         # get the number of lightning strikes since the last data from the total of the day
         self.calculate_lightning_count(data, source)
         data[DataPoints.THUNDERSTORM_WARNING[0]] = self.get_thunderstorm_warning(data)
@@ -204,7 +211,6 @@ class GatewayDriver(GatewayDevice):
         # add calculated data
         self.add_temp_data(data)
         self.add_wind_data(data)
-        self.add_light_data(data)
 
         if self.gw_config.show_sensor_warning:
             # add sensor warning data field

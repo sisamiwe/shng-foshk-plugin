@@ -3,6 +3,10 @@
 #########################################################################
 #  Copyright 2022-      Michael Wenzel              wenzel_michael@web.de
 #########################################################################
+#  Based on the Ecowitt Gateway driver for WeeWX
+#  https://github.com/weewx-contrib/weewx-gw1000
+#  Copyright (C) 2020-2024 Gary Roderick, GNU General Public License v3 or later
+#########################################################################
 #  This file is part of SmartHomeNG.
 #  https://www.smarthomeNG.de
 #  https://knx-user-forum.de/forum/supportforen/smarthome-py
@@ -1092,7 +1096,7 @@ class ApiParser(object):
         b'\x0C': ('decode_speed', 2, DataPoints.GUSTSPEED[0]),
         b'\x0D': ('decode_rain', 2, DataPoints.RAINEVENT[0]),
         b'\x0E': ('decode_rainrate', 2, DataPoints.RAINRATE[0]),
-        b'\x0F': ('decode_gain_100', 2, DataPoints.RAINHOUR[0]),
+        b'\x0F': ('decode_gain_100', 2, DataPoints.RAINGAIN[0]),
         b'\x10': ('decode_rain', 2, DataPoints.RAINDAY[0]),
         b'\x11': ('decode_rain', 2, DataPoints.RAINWEEK[0]),
         b'\x12': ('decode_big_rain', 4, DataPoints.RAINMONTH[0]),
@@ -1192,7 +1196,7 @@ class ApiParser(object):
     api_rain_data_struct = {
         b'\x0D': ('decode_rain', 2, DataPoints.RAINEVENT[0]),
         b'\x0E': ('decode_rainrate', 2, DataPoints.RAINRATE[0]),
-        b'\x0F': ('decode_gain_100', 2, DataPoints.RAINHOUR[0]),
+        b'\x0F': ('decode_gain_100', 2, DataPoints.RAINGAIN[0]),
         b'\x10': ('decode_big_rain', 4, DataPoints.RAINDAY[0]),
         b'\x11': ('decode_big_rain', 4, DataPoints.RAINWEEK[0]),
         b'\x12': ('decode_big_rain', 4, DataPoints.RAINMONTH[0]),
@@ -2028,9 +2032,10 @@ class ApiParser(object):
             return value
 
     def decode_uv(self, data, field=None, field_size: int = 2):
+        """Decode UV radiation, transmitted in tenths of W/m²"""
 
         if len(data) == field_size:
-            value = struct.unpack(">H", data)[0]
+            value = struct.unpack(">H", data)[0] / 10.0
             self.logger.debug(f"decode_uv: {data=}, {value=}")
         else:
             value = None

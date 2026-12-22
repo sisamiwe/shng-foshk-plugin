@@ -3,6 +3,10 @@
 #########################################################################
 #  Copyright 2022-      Michael Wenzel              wenzel_michael@web.de
 #########################################################################
+#  Based on the Ecowitt Gateway driver for WeeWX
+#  https://github.com/weewx-contrib/weewx-gw1000
+#  Copyright (C) 2020-2024 Gary Roderick, GNU General Public License v3 or later
+#########################################################################
 #  This file is part of SmartHomeNG.
 #  https://www.smarthomeNG.de
 #  https://knx-user-forum.de/forum/supportforen/smarthome-py

@@ -33,6 +33,7 @@ plugin_translations:
     'Systemparameter': {'de': '=', 'en': 'System parameters'}
     'Eigener Server': {'de': '=', 'en': 'Custom server'}
     'Kalibrierung': {'de': '=', 'en': 'Calibration'}
+    'Kalibrierung Offsets': {'de': '=', 'en': 'Offset calibration'}
     'Kalibrierung Mehrkanal-Sensoren': {'de': '=', 'en': 'Calibration of multi channel sensors'}
     'Kalibrierung Bodenfeuchte': {'de': '=', 'en': 'Soil moisture calibration'}
     'Kalibrierung PM2.5': {'de': '=', 'en': 'PM2.5 calibration'}

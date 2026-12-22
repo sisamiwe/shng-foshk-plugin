@@ -169,7 +169,7 @@ class TcpParser(object):
         'windspeedmph': (mph_to_ms, DataPoints.WINDSPEED[0]),
         'windgustmph': (mph_to_ms, DataPoints.GUSTSPEED[0]),
         'maxdailygust': (mph_to_ms, DataPoints.DAYLWINDMAX[0]),
-        'solarradiation': (None, DataPoints.UV[0]),
+        'solarradiation': (None, DataPoints.SOLARRADIATION[0]),
         'uv': (None, DataPoints.UVI[0]),
         'rainratein': (in_to_mm, DataPoints.RAINRATE[0]),
         'eventrainin': (in_to_mm, DataPoints.RAINEVENT[0]),

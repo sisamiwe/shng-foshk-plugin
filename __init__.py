@@ -25,10 +25,6 @@
 #########################################################################
 
 
-#########################################################################
-# ToDo: Wert für UV / solar radiation vom POST ist genauer als der, über API; ggf. überschreiben des API Wertes
-########################################
-
 # API: https://osswww.ecowitt.net/uploads/20220407/WN1900%20GW1000,1100%20WH2680,2650%20telenet%20v1.6.4.pdf
 
 import os

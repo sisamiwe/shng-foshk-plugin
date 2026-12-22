@@ -250,6 +250,8 @@ Nachfolgend eine Auflistung der möglichen Attribute für das Plugin im Format: 
 
 - rain_event: kumulierte Regenmenge des aktuellen Regenevents [mm]
 
+- rain_gain: Kalibrierfaktor des Regenmessers [-]
+
 - rain_hour: kumulierte Regenmenge der aktuellen Stunde [mm]
 
 - rain_month: kumulierte Regenmenge des aktuellen Monats [mm]
@@ -340,7 +342,7 @@ Nachfolgend eine Auflistung der möglichen Attribute für das Plugin im Format: 
 
 - soiltemp16: Bodentemperatur [°C]
 
-- solarradiation: UV Strahlung [uW/m2]
+- solarradiation: Sonneneinstrahlung [W/m²]
 
 - storm_warning: Sturmwarnung [True/False]
 
@@ -389,6 +391,8 @@ Nachfolgend eine Auflistung der möglichen Attribute für das Plugin im Format: 
 - temp17: Temperatur am CO2 Sensor [°C]
 
 - thunderstorm_warning: Gewitterwarnung [True/False]
+
+- uv: UV Strahlung [W/m²]
 
 - uvi: UV-Index [0-15]
 

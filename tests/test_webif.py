@@ -44,6 +44,7 @@ def webif(monkeypatch):
     api.get_system_params.return_value = {'frequency': '868 MHz'}
     api.get_custom_params.return_value = {'server': '192.0.2.2', 'password': 'topsecret'}
     api.get_calibration_coefficient.return_value = {'uv': 1.0}
+    api.get_offset_calibration.return_value = {'intemp': 0.0}
     api.get_mulch_offset.return_value = {0: {'temp': 0.0, 'humid': 1}}
     api.get_soil_calibration.return_value = {0: {'ad': 200}}
     api.get_pm25_offset.return_value = {0: 0.0}
