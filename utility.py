@@ -85,15 +85,6 @@ def int_to_bytes(value: int, length: int = 1, signed: bool = False) -> bytes:
     return value.to_bytes(length, byteorder='big', signed=signed)
 
 
-def timestamp_to_string(ts: int, format_str: str = "%Y-%m-%d %H:%M:%S %Z") -> Union[str, None]:
-    """Return a string formatted from the timestamp"""
-
-    if ts is not None:
-        return "%s (%d)" % (time.strftime(format_str, time.localtime(ts)), ts)
-    else:
-        return "******* N/A *******     (    N/A   )"
-
-
 def ver_str_to_num(s: str) -> Union[None, tuple]:
     """Extract the version number of a firmware string as a comparable tuple, e.g. 'GW2000A_V2.1.4' -> (2, 1, 4)"""
 
@@ -147,12 +138,3 @@ def utcdatetimestr_to_datetime(utc_datetime_str: str) -> Union[datetime, None]:
         return None
     else:
         return dt
-
-
-def datetime_to_string(dt: datetime) -> str:
-    """Converts datetime object to string"""
-    return dt.strftime("%Y-%m-%d %H:%M:%S")
-
-
-def utc_to_local(utc_dt: datetime) -> datetime:
-    return utc_dt.replace(tzinfo=timezone.utc).astimezone(tz=None)
