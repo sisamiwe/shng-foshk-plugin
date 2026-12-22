@@ -622,11 +622,6 @@ class GatewayDevice(object):
 
         return bool(self.storm_warning_start_time)
 
-    def get_tstorm_warning(self, data):
-        """Create storm warning flag based on lightning"""
-
-        # ToDo
-
     def get_leakage_warning(self, data):
         """Create leakage warning flag based on leakage sensors"""
 

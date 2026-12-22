@@ -336,15 +336,3 @@ class TcpParser(object):
     @staticmethod
     def decode_freq(freq):
         return f"{freq[:-1]} MHz"
-
-    @staticmethod
-    def clean_data(data):
-        """Delete unused keys"""
-
-        _unused_keys = [DataPoints.PASSKEY[0], DataPoints.FIRMWARE[0], DataPoints.FREQ[0], DataPoints.MODEL[0],
-                        DataPoints.CLIENT_IP[0]]
-
-        for key in data:
-            if key.lower() in _unused_keys:
-                data.pop(key)
-        return data

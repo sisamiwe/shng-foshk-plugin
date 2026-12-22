@@ -29,7 +29,7 @@
 #                           Config classes
 # ============================================================================
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 
 @dataclass
@@ -41,9 +41,6 @@ class GatewayConfig:
     
     # models supporting get-request
     known_models_with_get_request: set = ('GW1100', 'GW2000')
-
-    # sensor with separate firmware
-    sensors_with_firmware: dict = field(default_factory=lambda: {'wh80': 'WS80', 'wh85': 'WS85', 'wh90': 'WS90'})
 
     # Gateway IP for api communication
     ip_address: str = None
