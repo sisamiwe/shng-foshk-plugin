@@ -82,21 +82,30 @@ class GatewayDevice(object):
         self.storm_warning_start_time = None
         self.leakage_warning = None
 
+    def _load_pickle(self, filename: str, expires: bool = True) -> tuple:
+        """
+        Load saved data from pickle
+
+        :param filename: name of the pickle file
+        :param expires: discard data older than pickle_data_validity_time
+        :return: tuple of data and timestamp of saving, data is None if not available or expired
+        """
+
+        raw_data = self._plugin_instance.read_pickle(filename)
+        if not isinstance(raw_data, dict):
+            return None, None
+
+        stop_time = raw_data.get('stop_time')
+        if expires and stop_time and (int(time.time()) - stop_time) > self.pickle_data_validity_time:
+            self.logger.info(f"Saved data from {filename} are expired. Start from scratch.")
+            return None, stop_time
+
+        return raw_data.get('data'), stop_time
+
     def _init_pressure_3h(self):
         """Try to load data from pickle. if not successful create new empty deque"""
 
-        raw_data = self._plugin_instance.read_pickle(self.PICKLE_FILENAME_AIRPRESSURE_3H)
-        if isinstance(raw_data, dict):
-            data = raw_data.get('data')
-            stop_time = raw_data.get('stop_time')
-        else:
-            data = None
-            stop_time = None
-
-        if stop_time and (int(time.time()) - stop_time) > self.pickle_data_validity_time:
-            self.logger.info("Saved pressure data from pickle are expired. Start from scratch.")
-            data = None
-
+        data, _ = self._load_pickle(self.PICKLE_FILENAME_AIRPRESSURE_3H)
         if data and isinstance(data, deque):
             return data
 
@@ -106,18 +115,7 @@ class GatewayDevice(object):
     def _init_pressure_last(self):
         """Try to load data from pickle. if not successful create new dict"""
 
-        raw_data = self._plugin_instance.read_pickle(self.PICKLE_FILENAME_AIRPRESSURE_LAST)
-        if isinstance(raw_data, dict):
-            data = raw_data.get('data')
-            stop_time = raw_data.get('stop_time')
-        else:
-            data = None
-            stop_time = None
-
-        if stop_time and (int(time.time()) - stop_time) > self.pickle_data_validity_time:
-            self.logger.info("Saved pressure data from pickle are expired. Start from scratch.")
-            data = None
-
+        data, _ = self._load_pickle(self.PICKLE_FILENAME_AIRPRESSURE_LAST)
         if data and isinstance(data, dict) and 'diff' in data and 'trend' in data:
             return data
 
@@ -127,29 +125,26 @@ class GatewayDevice(object):
     def _init_sun_time_dict(self):
         """Try to load data from pickle. if not successful create new dict"""
 
-        raw_data = self._plugin_instance.read_pickle(self.PICKLE_FILENAME_SUNTIME)
-        if isinstance(raw_data, dict):
-            data = raw_data.get('data')
-            stop_time = raw_data.get('stop_time')
-        else:
-            data = None
-            stop_time = None
-
+        data, stop_time = self._load_pickle(self.PICKLE_FILENAME_SUNTIME, expires=False)
         if data and isinstance(data, dict):
             if stop_time:
                 self._reset_outdated_sun_time(data, stop_time)
             return data
 
         self.logger.info("Unable to load sun_time data from pickle. Start with empty dict.")
-        ts = int(time.time())
-        year = self._plugin_instance.shtime.current_year(offset=0)
-        month = self._plugin_instance.shtime.current_month(offset=0)
-        week = self._plugin_instance.shtime.calendar_week(offset=0)
-        day = self._plugin_instance.shtime.current_day(offset=0)
-        hour = self._plugin_instance.shtime.now().hour
-        start_value = 0
-        sun_times = {'hour': (hour, start_value), 'day': (day, start_value), 'week': (week, start_value), 'month': (month, start_value), 'year': (year, start_value), 'last': (ts, start_value)}
+        sun_times = {name: (period, 0) for name, period in self._current_sun_periods().items()}
+        sun_times['last'] = (int(time.time()), 0)
         return sun_times
+
+    def _current_sun_periods(self) -> dict:
+        """Return the running hour, day, week, month and year used to sum up sun duration"""
+
+        shtime = self._plugin_instance.shtime
+        return {'hour': shtime.now().hour,
+                'day': shtime.current_day(offset=0),
+                'week': shtime.calendar_week(offset=0),
+                'month': shtime.current_month(offset=0),
+                'year': shtime.current_year(offset=0)}
 
     @staticmethod
     def _reset_outdated_sun_time(sun_time: dict, stop_time: int) -> None:
@@ -736,53 +731,17 @@ class GatewayDevice(object):
         # update data dict
         sun_sec_last = last_sun_sec_last + sun_sec
         if sun_sec == 0:
-            new_dict = {'last': (timestamp, sun_sec_last)}
-            result = None
-        else:
-            year = self._plugin_instance.shtime.current_year(offset=0)
-            month = self._plugin_instance.shtime.current_month(offset=0)
-            week = self._plugin_instance.shtime.calendar_week(offset=0)
-            day = self._plugin_instance.shtime.current_day(offset=0)
-            hour = self._plugin_instance.shtime.now().hour
+            self.sun_time['last'] = (timestamp, sun_sec_last)
+            return None
 
-            last_hour, last_sun_sec_hour = self.sun_time['hour']
-            last_day, last_sun_sec_day = self.sun_time['day']
-            last_week, last_sun_sec_week = self.sun_time['week']
-            last_month, last_sun_sec_month = self.sun_time['month']
-            last_year, last_sun_sec_year = self.sun_time['year']
+        # add to the running periods, restart the ones which ended
+        for name, period in self._current_sun_periods().items():
+            last_period, last_sun_sec = self.sun_time[name]
+            self.sun_time[name] = (period, last_sun_sec + sun_sec if period == last_period else sun_sec)
+        self.sun_time['last'] = (timestamp, sun_sec_last)
 
-            if hour == last_hour:
-                sun_sec_hour = last_sun_sec_hour + sun_sec
-            else:
-                sun_sec_hour = sun_sec
-
-            if day == last_day:
-                sun_sec_day = last_sun_sec_day + sun_sec
-            else:
-                sun_sec_day = sun_sec
-
-            if week == last_week:
-                sun_sec_week = last_sun_sec_week + sun_sec
-            else:
-                sun_sec_week = sun_sec
-
-            if month == last_month:
-                sun_sec_month = last_sun_sec_month + sun_sec
-            else:
-                sun_sec_month = sun_sec
-
-            if year == last_year:
-                sun_sec_year = last_sun_sec_year + sun_sec
-            else:
-                sun_sec_year = sun_sec
-
-            new_dict = {'hour': (hour, sun_sec_hour), 'day': (day, sun_sec_day), 'week': (week, sun_sec_week),
-                        'month': (month, sun_sec_month), 'year': (year, sun_sec_year), 'last': (timestamp, sun_sec_last)}
-
-            result = (int(sun_sec_hour / 60), round(sun_sec_day / 3600, 1), round(sun_sec_week / 3600, 1), round(sun_sec_month / 3600, 1), round(sun_sec_year / 3600, 1))
-
-        self.sun_time.update(new_dict)
-        return result
+        return (int(self.sun_time['hour'][1] / 60),
+                *(round(self.sun_time[name][1] / 3600, 1) for name in ('day', 'week', 'month', 'year')))
 
     def update_missing_sensor_dict(self, missing_sensors: list) -> None:
         """

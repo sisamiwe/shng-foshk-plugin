@@ -125,155 +125,26 @@ class GatewayHttp(object):
         }
         """
 
-        try:
-            return self.request('get_version')
-        except requests.exceptions.Timeout:
-            return None
-
-    def get_livedata_info(self):
-        """Get live sensor data from the device.
-
-        Returns a dict or None if no valid data was returned by the device."""
-
-        try:
-            return self.request('get_livedata_info')
-        except requests.exceptions.Timeout:
-            return None
-
-    def get_ws_settings(self):
-        """Get weather services settings from the device.
-
-        Returns a dict or None if no valid data was returned by the device."""
-
-        try:
-            return self.request('get_ws_settings')
-        except requests.exceptions.Timeout:
-            return None
-
-    def get_calibration_data(self):
-        """Get calibration settings from the device.
-
-        Returns a dict or None if no valid data was returned by the device."""
-
-        try:
-            return self.request('get_calibration_data')
-        except requests.exceptions.Timeout:
-            return None
-
-    def get_rain_totals(self):
-        """Get rainfall totals and settings from the device.
-
-        Returns a dict or None if no valid data was returned by the device."""
-
-        try:
-            return self.request('get_rain_totals')
-        except requests.exceptions.Timeout:
-            return None
+        return self.request('get_version')
 
     def get_device_info(self):
         """Get device settings from the device.
 
         Returns a parsed dict or None if no valid data was returned by the device."""
 
-        try:
-            return self.parser.parse_device_info(self.request('get_device_info'))
-        except requests.exceptions.Timeout:
-            return None
+        data = self.request('get_device_info')
+        return self.parser.parse_device_info(data) if data else None
 
     def get_sensors_info(self):
         """Get sensor ID data from the device.
 
-        Combines all pages of available data and returns a single dict or None if no valid data was returned by the device."""
+        Combines all pages of available data and returns a single list or None if no valid data was returned by the device."""
 
-        try:
-            page_1 = self.request(cmd='get_sensors_info', params={'page': 1})
-        except requests.exceptions.Timeout:
-            page_1 = None
-        try:
-            page_2 = self.request(cmd='get_sensors_info', params={'page': 2})
-        except requests.exceptions.Timeout:
-            page_2 = None
+        page_1 = self.request('get_sensors_info', params={'page': 1})
+        page_2 = self.request('get_sensors_info', params={'page': 2})
         if page_1 is not None and page_2 is not None:
             return page_1 + page_2
-        elif page_1 is None:
-            return page_2
-        else:
-            return page_1
-
-    def get_network_info(self):
-        """Get network related data/settings from the device.
-
-        Returns a dict or None if no valid data was returned by the device."""
-
-        try:
-            return self.request('get_network_info')
-        except requests.exceptions.Timeout:
-            return None
-
-    def get_units_info(self):
-        """Get units settings from the device.
-
-        Returns a dict or None if no valid data was returned by the device."""
-
-        try:
-            return self.request('get_units_info')
-        except requests.exceptions.Timeout:
-            return None
-
-    def get_cli_soilad(self):
-        """Get multichannel soil moisture sensor calibration data from the device.
-
-        Returns a list of dicts or None if no valid data was returned by the device."""
-
-        try:
-            return self.request('get_cli_soilad')
-        except requests.exceptions.Timeout:
-            return None
-
-    def get_cli_multiCh(self):
-        """Get multichannel temperature/humidity sensor calibration data from
-        the device.
-
-        Returns a list of dicts or None if no valid data was returned by the device."""
-
-        try:
-            return self.request('get_cli_multiCh')
-        except requests.exceptions.Timeout:
-            pass
-
-    def get_cli_pm25(self):
-        """Get PM2.5 sensor offset data from the device.
-
-        Returns a list of dicts or None if no valid data was returned by the device."""
-
-        try:
-            return self.request('get_cli_pm25')
-        except requests.exceptions.Timeout:
-            return None
-
-    def get_cli_co2(self):
-        """Get CO2 sensor offset data from the device.
-
-        Returns a list of dicts or None if no valid data was returned by the device."""
-
-        try:
-            return self.request('get_cli_co2')
-        except requests.exceptions.Timeout:
-            return None
-
-    def get_piezo_rain(self):
-        """Get piezo rain sensor data/settings from the device.
-
-        Returns a dict or None if no valid data was returned by the device."""
-
-        try:
-            return self.request('get_piezo_rain')
-        except requests.exceptions.Timeout:
-            return None
-
-    def get_model(self):
-        """Get model and firmware information"""
-        return self.parser.parse_version(self.get_version())
+        return page_2 if page_1 is None else page_1
 
     def is_new_firmware_available(self):
         """Get information whether a new firmware is available."""
@@ -282,7 +153,8 @@ class GatewayHttp(object):
 
     def get_livedata(self) -> dict:
         """Get live data and return parsed data as dict, empty if the device did not answer"""
-        data = self.get_livedata_info()
+
+        data = self.request('get_livedata_info')
         return self.parser.parse_livedata(data) if data else {}
 
 
@@ -487,15 +359,6 @@ class HttpParser(object):
         data_dict.update({'timestamp': int(time.time())})
 
         return data_dict
-
-    @staticmethod
-    def parse_version(data: dict) -> str:
-        """extract current firmware version"""
-
-        if isinstance(data, dict):
-            version = data.get('version')
-            if version and isinstance(version, str):
-                return version.split(' ')[1]
 
     @staticmethod
     def parse_new_version(data: dict) -> bool:
