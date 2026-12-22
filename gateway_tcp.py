@@ -254,7 +254,7 @@ class TcpParser(object):
         # WH55
         'leak_ch1': (Utils.to_bool, DataPoints.LEAK1[0]),
         'leak_ch2': (Utils.to_bool, DataPoints.LEAK2[0]),
-        'leak_ch3': (Utils.to_bool, DataPoints.LEAK3)[0],
+        'leak_ch3': (Utils.to_bool, DataPoints.LEAK3[0]),
         'leak_ch4': (Utils.to_bool, DataPoints.LEAK4[0]),
         'leakbatt1': (None, f'wh55_ch1{MasterKeys.BATTERY_EXTENTION}'),
         'leakbatt2': (None, f'wh55_ch2{MasterKeys.BATTERY_EXTENTION}'),
@@ -329,7 +329,7 @@ class TcpParser(object):
                 else:
                     data_dict[_field] = raw_data_dict[key]
 
-        self.logger.info(f"POST: convert_data {data_dict=}")
+        self.logger.debug(f"POST: convert_data {data_dict=}")
 
         return data_dict
 

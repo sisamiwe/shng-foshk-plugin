@@ -77,18 +77,18 @@
 	<tbody>
 		<tr>
 			<td class="py-1"><strong>Gateway-IP</strong></td>
-			<td class="py-1">{{ p.interface_config.ip_address }}</td>
+			<td class="py-1">{{ p.gw_config.ip_address }}</td>
 			<td class="py-1" width="50px"></td>
 			<td class="py-1"><strong>Gateway-Port</strong></td>
-			<td class="py-1">{{p.interface_config.port}}</td>
+			<td class="py-1">{{p.gw_config.port}}</td>
 			<td class="py-1" width="50px"></td>
 		</tr>
 		<tr>
 			<td class="py-1"><strong>Data Poll Cycle [s]</strong></td>
-			<td class="py-1">{{ p.interface_config.api_data_cycle }}</td>
+			<td class="py-1">{{ p.gw_config.api_data_cycle }}</td>
 			<td></td>
-			<td class="py-1"><strong>Gateway Connected</strong></td>
-			<td class="py-1">{{ p.gateway_connected }}</td>
+			<td></td>
+			<td></td>
 			<td></td>
 		</tr>
 		<tr>
@@ -96,7 +96,7 @@
 			<td class="py-1">{{ len(p.gateway.api.sensors.get_connected_addresses()) }}</td>
 			<td></td>
 			<td class="py-1"><strong>Gateway Model</strong></td>
-			<td class="py-1">{{ p.gateway.model }}</td>
+			<td class="py-1">{{ p.gateway.gateway_model }}</td>
 			<td></td>
 		</tr>
 	</tbody>
@@ -202,7 +202,7 @@
 			<tbody>
 				<tr>
 					<td class="py-1">{{ _('Model') }}</td>
-					<td class="py-1" style="text-align:right">{{ p.gateway.model }}</td>
+					<td class="py-1" style="text-align:right">{{ p.gateway.gateway_model }}</td>
 					<td></td>
 				</tr>
 				<tr>
@@ -549,22 +549,6 @@
 				<tr>
 					<td>{{ _('rain_total_field') }}</td>
 					<td class="py-1">{{ p.gateway.rain_total_field}}</td>
-				</tr>
-				<tr>
-					<td>{{ _('debug_rain') }}</td>
-					<td class="py-1">{{ p.gateway.debug_rain}}</td>
-				</tr>
-				<tr>
-					<td>{{ _('debug_wind') }}</td>
-					<td class="py-1">{{ p.gateway.debug_wind}}</td>
-				</tr>
-				<tr>
-					<td>{{ _('debug_loop') }}</td>
-					<td class="py-1">{{ p.gateway.debug_loop}}</td>
-				</tr>
-				<tr>
-					<td>{{ _('debug_sensors') }}</td>
-					<td class="py-1">{{ p.gateway.debug_sensors}}</td>
 				</tr>
 			</tbody>
 		</table>

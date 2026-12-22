@@ -155,6 +155,8 @@ class GatewayDriver(GatewayDevice):
         """Get all current sensor data from HTTP Get request and put it to queue."""
         
         parsed_data = self.http.get_livedata()
+        if not parsed_data:
+            return
         if DebugLogConfig.gateway:
             self.logger.debug(f"live_http_data={parsed_data}")
 
@@ -229,7 +231,7 @@ class GatewayDriver(GatewayDevice):
         packet.update(data)
 
         # log the packet
-        self.logger.info(f"postprocessed packet={natural_sort_dict(packet)}")
+        self.logger.debug(f"postprocessed packet={natural_sort_dict(packet)}")
 
         return packet
 

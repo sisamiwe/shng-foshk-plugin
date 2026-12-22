@@ -112,7 +112,7 @@ class Foshk(SmartPlugin):
                           'lon': self.get_sh()._lon,
                           'alt': self.get_sh()._elev,
                           'lang': self.get_sh().get_defaultlanguage(),
-                          'post_server_cycle': max(_ecowitt_data_cycle, 16),
+                          'post_server_cycle': max(_ecowitt_data_cycle, 16) if _ecowitt_data_cycle else 0,
                           }
 
         # init Config Classes
@@ -141,6 +141,9 @@ class Foshk(SmartPlugin):
         self.scheduler_add('poll_api', self.gateway.get_current_api_data, cycle=self.gw_config.api_data_cycle, cron=self.gw_config.api_data_crontab)
         if self.gw_config.fw_check_crontab is not None:
             self.scheduler_add('check_fw_update', self.is_firmware_update_available, cron=self.gw_config.fw_check_crontab)
+
+        if self.gateway.http:
+            self.scheduler_add('poll_http', self._poll_http, cycle=self.gw_config.api_data_cycle, cron=self.gw_config.api_data_crontab)
 
         self.gateway.run()
         self._update_gateway_meta_data()
@@ -195,7 +198,7 @@ class Foshk(SmartPlugin):
             # define data_source
             if self.has_iattr(item.conf, 'foshk_datasource'):
                 foshk_datasource = (self.get_iattr_value(item.conf, 'foshk_datasource')).lower()
-                if foshk_datasource == 'post' and not self.use_customer_server:
+                if foshk_datasource == 'post' and not self.gateway.tcp:
                     self.logger.warning(f" Item {item.path()} should use datasource {foshk_datasource} as per item.yaml, but 'ECOWITT'-protocol not enabled. Item ignored")
                     return
                 elif foshk_datasource == 'http' and not self.gateway.http:
@@ -251,6 +254,12 @@ class Foshk(SmartPlugin):
     #############################################################
     #  Data Collections and Update Methods
     #############################################################
+
+    def _poll_http(self) -> None:
+        """Poll live data via HTTP, if there are items using this data source"""
+
+        if self.get_item_list(filter_key='source', filter_value='http'):
+            self.gateway.get_current_http_data()
 
     def _update_gateway_meta_data(self) -> None:
         """Generates as paket with meta information of connected gateway and starts item update"""

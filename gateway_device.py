@@ -264,8 +264,9 @@ class GatewayDevice(object):
 
         # feed deque
         air_pressure_rel = data.get(DataPoints.RELBARO[0])
-        if air_pressure_rel:
-            self.pressure_3h.append([int(time.time()), air_pressure_rel])
+        if not air_pressure_rel:
+            return
+        self.pressure_3h.append([int(time.time()), air_pressure_rel])
 
         # get index of current position of deque
         pos_current = len(self.pressure_3h)
@@ -277,24 +278,21 @@ class GatewayDevice(object):
 
             # calculation for x hour
             if pos_xh_ago >= 0:
-                try:
-                    self.logger.debug(f"calculate {x}h ago with {pos_xh_ago=}")
-                    time_xh_ago, air_pressure_rel_xh_ago = self.pressure_3h[pos_xh_ago]
-                    air_pressure_rel_diff_xh_ago = round(air_pressure_rel - air_pressure_rel_xh_ago, 1)
-                    air_pressure_rel_trend_xh_ago = self.get_trend(self.pressure_3h, pos_xh_ago, pos_current)
-                    air_pressure_rel_trend_xh_ago_str = VALUES[air_pressure_rel_trend_xh_ago]
+                self.logger.debug(f"calculate {x}h ago with {pos_xh_ago=}")
+                time_xh_ago, air_pressure_rel_xh_ago = self.pressure_3h[pos_xh_ago]
+                air_pressure_rel_diff_xh_ago = round(air_pressure_rel - air_pressure_rel_xh_ago, 1)
+                air_pressure_rel_trend_xh_ago = self.get_trend(self.pressure_3h, pos_xh_ago, pos_current)
+                air_pressure_rel_trend_xh_ago_str = VALUES[air_pressure_rel_trend_xh_ago]
 
-                    data[f'{DataPoints.AIR_PRESSURE_REL_DIFF_xh[0]}_{x}h'] = air_pressure_rel_diff_xh_ago
-                    data[f'{DataPoints.AIR_PRESSURE_REL_TREND_xh[0]}_{x}h'] = air_pressure_rel_trend_xh_ago_str
+                data[f'{DataPoints.AIR_PRESSURE_REL_DIFF_xh[0]}_{x}h'] = air_pressure_rel_diff_xh_ago
+                data[f'{DataPoints.AIR_PRESSURE_REL_TREND_xh[0]}_{x}h'] = air_pressure_rel_trend_xh_ago_str
 
-                    self.pressure_last['diff'].update({f'{x}': air_pressure_rel_diff_xh_ago})
-                    self.pressure_last['trend'].update({f'{x}': air_pressure_rel_trend_xh_ago_str})
+                self.pressure_last['diff'].update({f'{x}': air_pressure_rel_diff_xh_ago})
+                self.pressure_last['trend'].update({f'{x}': air_pressure_rel_trend_xh_ago_str})
 
-                    # add weather forecast
-                    if x == 3:
-                        data[DataPoints.WEATHER_FORECAST_TEXT[0]] = get_weather_forecast(air_pressure_rel_diff_xh_ago, self.gw_config.lang)
-                except Exception:
-                    pass
+                # add weather forecast
+                if x == 3:
+                    data[DataPoints.WEATHER_FORECAST_TEXT[0]] = get_weather_forecast(air_pressure_rel_diff_xh_ago, self.gw_config.lang)
 
     def add_sun_duration(self, data) -> None:
         """
@@ -379,12 +377,12 @@ class GatewayDevice(object):
         if not self.piezo_rain_mapping_confirmed:
             # We have no field for calculating piezo rain so look for one, if device field 'p_rainyear' is present used that as our first
             # choice. Otherwise, work down the list in order of descending period.
-            if DataPoints.PIEZO_RAINYEAR in data:
-                self.piezo_rain_total_field = DataPoints.PIEZO_RAINYEAR
+            if DataPoints.PIEZO_RAINYEAR[0] in data:
+                self.piezo_rain_total_field = DataPoints.PIEZO_RAINYEAR[0]
                 self.piezo_rain_mapping_confirmed = True
             # rainyear is not present so now try rainmonth
-            elif DataPoints.PIEZO_RAINMONTH in data:
-                self.piezo_rain_total_field = DataPoints.PIEZO_RAINMONTH
+            elif DataPoints.PIEZO_RAINMONTH[0] in data:
+                self.piezo_rain_total_field = DataPoints.PIEZO_RAINMONTH[0]
                 self.piezo_rain_mapping_confirmed = True
             # do nothing, we can try again next packet
             else:
@@ -413,7 +411,7 @@ class GatewayDevice(object):
             # now calculate field rain as the difference between the new and old totals
             data[DataPoints.RAIN[0]] = self.delta_rain(new_total, self.last_rain)
 
-            self.logger.info(f"calculate_rain: last_rain={self.last_rain} new_total={new_total} calculated rain={data['rain']}")
+            self.logger.debug(f"calculate_rain: last_rain={self.last_rain} new_total={new_total} calculated rain={data['rain']}")
             # save the new total as the old total for next time
             self.last_rain = new_total
 
@@ -427,7 +425,7 @@ class GatewayDevice(object):
             data[DataPoints.PIEZO_RAIN[0]] = self.delta_rain(piezo_new_total, self.piezo_last_rain, descriptor='piezo rain')
 
             # log some pertinent values
-            self.logger.info(f"calculate_rain: piezo_last_rain={self.piezo_last_rain} piezo_new_total={piezo_new_total} calculated p_rain={data['p_rain']}")
+            self.logger.debug(f"calculate_rain: piezo_last_rain={self.piezo_last_rain} piezo_new_total={piezo_new_total} calculated p_rain={data['p_rain']}")
             # save the new total as the old total for next time
             self.piezo_last_rain = piezo_new_total
 

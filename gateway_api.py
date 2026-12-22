@@ -416,7 +416,7 @@ class GatewayApi(object):
                         for device in device_list:
                             # do the MACs match, if so we have our old device and we can exit the loop
                             if self.gw_config.mac == device['mac']:
-                                self.gw_config.ip_address = device['ip_address'].encode()
+                                self.gw_config.ip_address = device['ip_address']
                                 self.gw_config.port = device['port']
                                 break
                         else:

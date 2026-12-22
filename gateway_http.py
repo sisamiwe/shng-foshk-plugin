@@ -176,7 +176,7 @@ class GatewayHttp(object):
         Returns a parsed dict or None if no valid data was returned by the device."""
 
         try:
-            return self.parser.parse_device_info(self.get_device_info())
+            return self.parser.parse_device_info(self.request('get_device_info'))
         except requests.exceptions.Timeout:
             return None
 
@@ -281,8 +281,9 @@ class GatewayHttp(object):
         return self.parser.parse_new_version(self.get_version())
 
     def get_livedata(self) -> dict:
-        """Get live data and return parsed data as dict"""
-        return self.parser.parse_livedata(self.get_livedata_info())
+        """Get live data and return parsed data as dict, empty if the device did not answer"""
+        data = self.get_livedata_info()
+        return self.parser.parse_livedata(data) if data else {}
 
 
 class HttpParser(object):
@@ -361,7 +362,7 @@ class HttpParser(object):
         self.logger = self._plugin_instance.logger
 
         # get interface config
-        self.gw_config = self._plugin_instance.interface_config
+        self.gw_config = self._plugin_instance.gw_config
 
         # do we log unknown fields at info or leave at debug
         self.log_unknown_fields = self.gw_config.log_unknown_fields
@@ -397,7 +398,7 @@ class HttpParser(object):
                             _value = mph_to_ms(_value)
                         elif _unit == 'in':
                             _value = in_to_mm(_value)
-                        elif _unit == 'inHg':
+                        elif _unit == 'inhg':
                             _value = in_to_hpa(_value)
                         elif _unit == 'f':
                             _value = env.f_to_c(_value)
@@ -447,7 +448,7 @@ class HttpParser(object):
                             batt_fn = self.sensor_names[entry]['batt_fn']
                             value = getattr(self, batt_fn)(raw_value)
                         else:
-                            key = self.http_data_struct[detail]
+                            key = self.http_data_struct.get(detail)
                             if detail in ['temp']:
                                 value = parse_value(sensor[detail], sensor.get('unit'))
                             else:

@@ -86,3 +86,16 @@ def test_battery_warning_stays_while_battery_is_low(device):
         data = {}
         device.check_battery(data, {'wh31_ch1': level})
         assert data['battery_warning'] is expected
+
+
+def test_piezo_rain_field_is_found(device):
+    data = {'p_rain_year': 12.5}
+    device.get_cumulative_rain_field(data)
+    assert device.piezo_rain_total_field == 'p_rain_year'
+
+
+def test_pressure_trend_without_pressure_is_skipped(device):
+    device.pressure_3h.extend([[0, 1000.0]] * 600)
+    data = {}
+    device.add_pressure_trend(data)
+    assert data == {}
