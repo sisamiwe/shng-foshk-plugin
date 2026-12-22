@@ -154,7 +154,7 @@ Nachfolgend eine Auflistung der möglichen Attribute für das Plugin im Format: 
 
 - light: Helligkeit [lux]
 
-- lightningcount: kumulierte Anzahl der Blitze des Tages [-]
+- lightningcount: Anzahl der Blitze seit den letzten Daten derselben Quelle [-]
 
 - lightningdettime: Zeitpunkt des Blitzes [-]
 
@@ -666,6 +666,12 @@ Beispiele
 
 Hier können ausführlichere Beispiele und Anwendungsfälle beschrieben werden.
 
+
+Gewitterwarnung
+---------------
+
+Mit einem Blitzsensor WH57 setzt das Plugin ``thunderstorm_warning``, sobald ein Blitz in höchstens 30 km Entfernung
+gemeldet wird. Die Warnung endet, wenn 15 Minuten lang kein weiterer Blitz in dieser Entfernung folgt.
 
 Web Interface
 -------------

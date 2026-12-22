@@ -149,7 +149,7 @@ class GatewayDriver(GatewayDevice):
             self.logger.debug(f"{parsed_data=}")
 
         # hand over parsed data
-        self._plugin_instance.process_data('api', self._post_process_data(parsed_data, True))
+        self._plugin_instance.process_data('api', self._post_process_data(parsed_data, 'api'))
 
     def get_current_http_data(self) -> None:
         """Get all current sensor data from HTTP Get request and process it."""
@@ -160,16 +160,16 @@ class GatewayDriver(GatewayDevice):
         if DebugLogConfig.gateway:
             self.logger.debug(f"live_http_data={parsed_data}")
 
-        self._plugin_instance.process_data('http', self._post_process_data(parsed_data))
+        self._plugin_instance.process_data('http', self._post_process_data(parsed_data, 'http'))
 
     def get_current_tcp_data(self, parsed_data: dict) -> None:
         """callback function for already parsed live data from tcp upload and process it."""
 
         if DebugLogConfig.gateway:
             self.logger.debug(f"POST: {parsed_data=}")
-        self._plugin_instance.process_data('post', self._post_process_data(parsed_data))
+        self._plugin_instance.process_data('post', self._post_process_data(parsed_data, 'post'))
         
-    def _post_process_data(self, data: dict, master: bool = False) -> dict:
+    def _post_process_data(self, data: dict, source: str) -> dict:
 
         packet = {}
 
@@ -179,7 +179,12 @@ class GatewayDriver(GatewayDevice):
         if DataPoints.TIME[0] not in data:
             packet[DataPoints.TIME[0]] = datetime.now().replace(microsecond=0)
             
-        if master:    
+        # get the number of lightning strikes since the last data from the total of the day
+        self.calculate_lightning_count(data, source)
+        data[DataPoints.THUNDERSTORM_WARNING[0]] = self.get_thunderstorm_warning(data)
+
+        # these are only calculated for the data polled via API
+        if source == 'api':
             # if not already determined, determine which cumulative rain field will be used to determine the per period rain field
             if not self.rain_mapping_confirmed:
                 self.get_cumulative_rain_field(data)
@@ -187,9 +192,6 @@ class GatewayDriver(GatewayDevice):
             # get the rainfall for this period from total
             self.calculate_rain(data)
 
-            # get the lightning strike count for this period from total
-            self.calculate_lightning_count(data)
-            
             # add wind_avg
             self.add_wind_avg(data)
 

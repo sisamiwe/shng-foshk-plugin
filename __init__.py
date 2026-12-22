@@ -26,11 +26,6 @@
 
 
 #########################################################################
-# ToDo Extension
-# ToDo: thunderstorm_warning
-# ToDo: set CMD_WRITE_CALIBRATION
-# ToDo: set CMD_WRITE_RAINDATA
-# ToDo: set CMD_WRITE_GAIN
 # ToDo: Wert für UV / solar radiation vom POST ist genauer als der, über API; ggf. überschreiben des API Wertes
 ########################################
 
@@ -83,16 +78,12 @@ class Foshk(SmartPlugin):
             api_update_cycle = None
 
         api_update_crontab = self.get_parameter_value('Gateway_Poll_Cycle_Crontab')
-        # ToDo: read crontab form default plugin parameters
-        # self.logger.warning(f"{api_update_crontab=}")
         if not api_update_crontab:
             api_update_crontab = None
         if not (api_update_cycle or api_update_crontab):
             self.logger.warning(f"{self.get_fullname()}: no update cycle or crontab set. The data will not be polled automatically")
 
         fw_check_crontab = self.get_parameter_value('FW_Update_Check_Crontab')
-        # ToDo: read crontab form default plugin parameters
-        # self.logger.warning(f"{fw_check_crontab=}")
         if not fw_check_crontab:
             fw_check_crontab = None
 

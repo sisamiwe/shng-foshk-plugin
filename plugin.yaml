@@ -459,7 +459,7 @@ item_attributes:
             - Leckage
             - Leckagewarnung
             - Helligkeit
-            - kumulierte Anzahl der Blitze des Tages
+            - Anzahl der Blitze seit den letzten Daten derselben Quelle
             - Zeitpunkt des Blitzes
             - Blitzentfernung
             - All sensor lowbatt

@@ -11,7 +11,7 @@ from plugins.priv_foshk.gateway_api import ApiParser
 from plugins.priv_foshk.gateway_device import GatewayDevice
 from plugins.priv_foshk.gateway_driver import GatewayDriver
 from plugins.priv_foshk.gateway_http import HttpParser
-from plugins.priv_foshk.gateway_tcp import GatewayTcp
+from plugins.priv_foshk.gateway_tcp import GatewayTcp, TcpParser
 from plugins.priv_foshk.utility import ver_str_to_num
 
 
@@ -138,3 +138,42 @@ def test_receiver_uses_the_next_free_port(receiver, monkeypatch):
     monkeypatch.setattr('plugins.priv_foshk.gateway_tcp.is_port_in_use', lambda port, host: True)
     with pytest.raises(GatewayIOError):
         receiver._select_port_for_tcp_server(8080, '192.0.2.2')
+
+
+def test_lightning_is_counted_for_every_source_on_its_own(device):
+    device.last_lightning = {}
+    counts = []
+    for source, total in (('api', 5), ('post', 5), ('api', 7), ('post', 8), ('api', 1)):
+        data = {'lightningcount': total}
+        device.calculate_lightning_count(data, source)
+        counts.append(data.get('lightningcount'))
+
+    # the first data of a source gives no number, a smaller total means the day has changed
+    assert counts == [None, None, 2, 3, 1]
+
+
+def test_thunderstorm_warning_follows_strikes_nearby(device, monkeypatch):
+    now = [1000]
+    monkeypatch.setattr('plugins.priv_foshk.gateway_device.time.time', lambda: now[0])
+    device.thunderstorm_warning = False
+    device.thunderstorm_last_strike = None
+
+    assert not device.get_thunderstorm_warning({'lightningcount': 1, 'lightningdist': 31})
+    assert not device.get_thunderstorm_warning({'lightningcount': 0, 'lightningdist': 10})
+    assert device.get_thunderstorm_warning({'lightningcount': 1, 'lightningdist': 30})
+
+    now[0] += 15 * 60 - 1
+    assert device.get_thunderstorm_warning({})
+    now[0] += 1
+    assert not device.get_thunderstorm_warning({})
+
+
+def test_uploaded_lightning_values_are_parsed(plugin):
+    parser = TcpParser(plugin)
+
+    data = parser.parse_live_data('dateutc=2026-12-22+10:00:00&lightning_num=3&lightning=12&lightning_time=1', 'x')
+    assert (data['lightningcount'], data['lightningdist']) == (3, 12)
+
+    data = parser.parse_live_data('dateutc=2026-12-22+10:00:00&lightning_num=0&lightning=&lightning_time=', 'x')
+    assert data['lightningcount'] == 0
+    assert 'lightningdist' not in data and 'lightningdettime' not in data

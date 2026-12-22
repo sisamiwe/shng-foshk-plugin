@@ -70,7 +70,9 @@ class GatewayDevice(object):
         # initialise last lightning count, last rain, etc properties
         self.sensor_warning = None
         self.battery_warning = None
-        self.last_lightning = None
+        self.last_lightning = {}                                                                     # last total per data source
+        self.thunderstorm_last_strike = None                                                         # time of the last strike nearby
+        self.thunderstorm_warning = False
         self.last_rain = None
         self.piezo_last_rain = None
         self.rain_mapping_confirmed = False
@@ -424,24 +426,50 @@ class GatewayDevice(object):
             # save the new total as the old total for next time
             self.piezo_last_rain = piezo_new_total
 
-    def calculate_lightning_count(self, data: dict) -> None:
+    def calculate_lightning_count(self, data: dict, source: str) -> None:
         """
-        Calculate total lightning strike count for a period.
+        Replace the lightning count of the day by the number of strikes since the previous data of the same source
 
-        'lightning_strike_count' is calculated as the change in field DataPoints.LIGHTNING_POWER between successive periods. 'lightning_strike_count'
-        is only calculated if DataPoints.LIGHTNING_POWER exists.
-
-        :param data: dict of parsed Ecowitt Gateway API data
-        :type data: dict
+        :param data: dict of parsed Ecowitt Gateway data, modified in place
+        :param source: source the data come from, each one is counted on its own
         """
 
-        if DataPoints.LIGHTNING_COUNT[0] in data:
-            # yes, so get the new total
-            new_total = data[DataPoints.LIGHTNING_COUNT[0]]
-            # now calculate field lightning_strike_count as the difference between the new and old totals
-            data[DataPoints.LIGHTNING_COUNT[0]] = self.delta_lightning(new_total, self.last_lightning)
-            # save the new total as the old total for next time
-            self.last_lightning = new_total
+        key = DataPoints.LIGHTNING_COUNT[0]
+        new_total = data.get(key)
+        if new_total is None:
+            return
+
+        strikes = self.delta_lightning(new_total, self.last_lightning.get(source))
+        self.last_lightning[source] = new_total
+        if strikes is None:
+            del data[key]
+        else:
+            data[key] = strikes
+
+    def get_thunderstorm_warning(self, data: dict) -> bool:
+        """
+        Create thunderstorm warning flag based on the strikes of the lightning sensor
+
+        The warning starts with a strike nearby and ends if there was none for a while.
+
+        :param data: dict of parsed Ecowitt Gateway data, after calculate_lightning_count()
+        :return: True while the warning is active
+        """
+
+        strikes = data.get(DataPoints.LIGHTNING_COUNT[0]) or 0
+        distance = data.get(DataPoints.LIGHTNING_DIST[0])
+        now = int(time.time())
+
+        if strikes >= WarningLevels.TSTORM_WARNCOUNT and distance is not None and distance <= WarningLevels.TSTORM_WARNDIST:
+            if not self.thunderstorm_warning:
+                self.logger.info(f"thunderstorm warning: lightning strike in a distance of {distance} km")
+            self.thunderstorm_warning = True
+            self.thunderstorm_last_strike = now
+        elif self.thunderstorm_warning and now >= self.thunderstorm_last_strike + WarningLevels.TSTORM_EXPIRE * 60:
+            self.logger.info("thunderstorm warning cancelled")
+            self.thunderstorm_warning = False
+
+        return self.thunderstorm_warning
 
     def delta_rain(self, rain: float, last_rain: float, descriptor: str = 'rain') -> Union[None, float]:
         """Calculate rainfall from successive cumulative values.

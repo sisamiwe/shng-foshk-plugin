@@ -238,7 +238,7 @@ class DataPoints:
     LEAK4: tuple = (f'{MasterKeys.LEAK}4', 'Leckage', 'True/False')                                                                     # 0x5B // 1 //
     LIGHTNING_DIST: tuple = (MasterKeys.LIGHTNING_DIST, 'Blitzentfernung', '1~40KM')                                                    # 0x60 // 1 //
     LIGHTNING_TIME: tuple = (MasterKeys.LIGHTNING_TIME, 'Zeitpunkt des Blitzes', '-')                                                   # 0x61 // 4 //
-    LIGHTNING_COUNT: tuple = (MasterKeys.LIGHTNING_COUNT, 'kumulierte Anzahl der Blitze des Tages', '-')                                # 0x62 // 4 //
+    LIGHTNING_COUNT: tuple = (MasterKeys.LIGHTNING_COUNT, 'Anzahl der Blitze seit den letzten Daten derselben Quelle', '-')                                # 0x62 // 4 //
     SENSOR_WH46: tuple = ((SENSOR_CO2_TEMP[0],                                                                                          # see first entries of dataclass
                           SENSOR_CO2_HUM[0],                                                                                            # see first entries of dataclass
                           SENSOR_CO2_PM10[0],                                                                                           # see first entries of dataclass

@@ -154,7 +154,7 @@ Nachfolgend eine Auflistung der möglichen Attribute für das Plugin im Format: 
 
 - light: Helligkeit [lux]
 
-- lightningcount: kumulierte Anzahl der Blitze des Tages [-]
+- lightningcount: Anzahl der Blitze seit den letzten Daten derselben Quelle [-]
 
 - lightningdettime: Zeitpunkt des Blitzes [-]
 

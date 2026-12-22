@@ -268,6 +268,9 @@ class TcpParser(object):
         # WH26
         'wh26batt': (to_int, f'wh26{MasterKeys.BATTERY_EXTENTION}'),
         # WH57
+        'lightning_num': (None, DataPoints.LIGHTNING_COUNT[0]),
+        'lightning': (None, DataPoints.LIGHTNING_DIST[0]),
+        'wh57batt': (to_int, f'wh57{MasterKeys.BATTERY_EXTENTION}'),
         'lightning_day': (None, DataPoints.LIGHTNING_COUNT[0]),
         'lightning_distance': (None, DataPoints.LIGHTNING_DIST[0]),
         'lightning_time': (None, DataPoints.LIGHTNING_TIME[0]),
@@ -321,7 +324,7 @@ class TcpParser(object):
                         self.logger.debug(_msg)
                 pass
             else:
-                if _field is None:
+                if _field is None or raw_data_dict[key] == '':
                     continue
 
                 if _decoder:
