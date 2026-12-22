@@ -674,6 +674,7 @@ FOSHK Items
 ^^^^^^^^^^^
 
 Das Webinterface zeigt die Items an, für die ein Foshk-Attribut konfiguriert ist.
+Über die Knöpfe oberhalb der Tabellen lässt sich das Gateway neu starten, zurücksetzen und auf eine neue Firmware prüfen.
 
 
 FOSHK data
@@ -685,14 +686,15 @@ Das Webinterface zeigt die verfügbaren Daten (Dict Key und Dict Value) an, die 
 FOSHK Settings
 ^^^^^^^^^^^^^^
 
-Das Webinterface die Einstellung der Wetterstation an.
+Das Webinterface zeigt die Einstellungen und Kalibrierwerte der Wetterstation an. Das Passwort des eigenen Servers
+wird nicht angezeigt.
 
 
 FOSHK Maintenance
 ^^^^^^^^^^^^^^^^^
 
 Das Webinterface zeigt detaillierte Informationen über die im Plugin verfügbaren Daten an.
-Dies dient der Maintenance bzw. Fehlersuche.
+Dies dient der Maintenance bzw. Fehlersuche. Die Seite wird nur bei einem Log-Level INFO oder DEBUG angezeigt.
 
 
 Hintergrundinformationen

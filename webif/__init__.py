@@ -25,22 +25,29 @@
 #
 #########################################################################
 
+import hmac
 import json
-from lib.item import Items
-from lib.model.smartplugin import SmartPluginWebIf
-
-
-# ------------------------------------------
-#    Webinterface of the plugin
-# ------------------------------------------
+import secrets
 
 import cherrypy
-import csv
-from jinja2 import Environment, FileSystemLoader
+
+from lib.model.smartplugin import SmartPluginWebIf
+
+from ..exceptions import GatewayIOError
+
+# messages shown after a command, only these can be selected by the url
+MESSAGES = {
+    ('reboot', 'SUCCESS'): 'Neustart des Gateways wurde ausgelöst.',
+    ('reboot', 'FAIL'): 'Neustart des Gateways ist fehlgeschlagen.',
+    ('reset', 'SUCCESS'): 'Reset des Gateways wurde ausgelöst.',
+    ('reset', 'FAIL'): 'Reset des Gateways ist fehlgeschlagen.',
+    ('check_firmware', 'available'): 'Eine neue Firmware ist verfügbar.',
+    ('check_firmware', 'current'): 'Die Firmware ist aktuell.',
+    ('check_firmware', 'FAIL'): 'Die Firmware konnte nicht geprüft werden.',
+}
 
 
 class WebInterface(SmartPluginWebIf):
-
     def __init__(self, webif_dir, plugin):
         """
         Initialization of instance of class WebInterface
@@ -54,71 +61,172 @@ class WebInterface(SmartPluginWebIf):
         self.webif_dir = webif_dir
         self.plugin = plugin
 
-        self.tplenv = self.init_template_environment()
+        # the page shows data received from the network, so it has to be escaped
+        self.tplenv = self.init_template_environment(autoescape_templates=('index.html',))
+        self._csrf_token = secrets.token_urlsafe(16)
 
     @cherrypy.expose
-    def index(self, reload=None):
+    def index(self, reload=None, action=None, result=None):
         """
         Build index.html for cherrypy
 
-        Render the template and return the html file to be delivered to the browser
-
-        :return: contents of the template after beeing rendered
+        :param action: command which was executed before
+        :param result: result of that command
+        :return: contents of the template after being rendered
         """
-
-        item_list = self.plugin.get_item_list()
-
+        items = sorted(self.plugin.get_item_list(), key=lambda item: item.property.path.lower())
         tmpl = self.tplenv.get_template('index.html')
 
-        return tmpl.render(p=self.plugin,
-                           plugin_shortname=self.plugin.get_shortname(),
-                           plugin_version=self.plugin.get_version(),
-                           plugin_info=self.plugin.get_info(),
-                           webif_pagelength=self.plugin.get_parameter_value('webif_pagelength'),
-                           items=item_list,
-                           item_count=len(item_list),
-                           maintenance=True if self.plugin.log_level <= 20 else False,
-                           )
+        return tmpl.render(
+            p=self.plugin,
+            webif_pagelength=self.plugin.get_parameter_value('webif_pagelength'),
+            items=items,
+            item_count=len(items),
+            data=self.plugin.get_data_snapshot(),
+            sources=self._sources(),
+            sensors=self.plugin.gateway.api.sensors.get_connected_addresses(),
+            sections=self._gateway_sections(),
+            maintenance=self._maintenance_rows() if self.plugin.log_level <= 20 else None,
+            message=MESSAGES.get((action, result)),
+            csrf_token=self._csrf_token,
+        )
 
     @cherrypy.expose
     def get_data_html(self, dataSet=None):
         """
         Return data to update the webpage
 
-        For the standard update mechanism of the web interface, the dataSet to return the data for is None
-
-        :param dataSet: Dataset for which the data should be returned (standard: None)
-        :return: dict with the data needed to update the web page.
+        :param dataSet: Dataset for which the data should be returned
+        :return: json string with the values of the items and the received data
         """
-        if dataSet is None:
-            # get the new data
-            data = dict()
-            data['item_values'] = dict()
-            for item in self.plugin.get_item_list():
-                data['item_values'][item.id()] = {}
-                data['item_values'][item.id()]['value'] = item()
-                data['item_values'][item.id()]['last_update'] = item.property.last_update.strftime('%d.%m.%Y %H:%M:%S')
-                data['item_values'][item.id()]['last_change'] = item.property.last_change.strftime('%d.%m.%Y %H:%M:%S')
-            data.update(self.plugin.data_dict)
+        if dataSet not in (None, 'live'):
+            return json.dumps({})
 
+        items = {}
+        for item in self.plugin.get_item_list():
+            value = item()
+            items[item.property.path] = {
+                # as shown by the page, json would turn True into 'true'
+                'value': str(value) if isinstance(value, bool) else value,
+                'last_update': item.property.last_update.strftime('%d.%m.%Y %H:%M:%S'),
+                'last_change': item.property.last_change.strftime('%d.%m.%Y %H:%M:%S'),
+            }
+        return json.dumps({'items': items, 'data': self.plugin.get_data_snapshot()}, default=str)
+
+    @cherrypy.expose
+    def command(self, action='', csrf=''):
+        """
+        Execute a gateway command, requested by one of the buttons of the page
+
+        :param action: 'reboot', 'reset' or 'check_firmware'
+        :param csrf: token of the page the request comes from
+        """
+        self._check_post(csrf)
+        commands = {
+            'reboot': self.plugin.reboot,
+            'reset': self.plugin.reset,
+            'check_firmware': self.plugin.is_firmware_update_available,
+        }
+        if action not in commands:
+            raise cherrypy.HTTPError(400, 'unknown command')
+
+        try:
+            result = commands[action]()
+        except Exception as e:
+            self.logger.error(f'Command {action} requested via web interface failed: {e}')
+            result = 'FAIL'
+        else:
+            if action == 'check_firmware':
+                result = {True: 'available', False: 'current'}.get(result, 'FAIL')
+        self.logger.info(f'Command {action} requested via web interface: {result}')
+
+        # redirect, so reloading the page does not repeat the command
+        raise cherrypy.HTTPRedirect(f'index?action={action}&result={result}', 303)
+
+    def _check_post(self, csrf: str) -> None:
+        """Reject requests which do not come from a form of this page"""
+        if cherrypy.request.method != 'POST':
+            raise cherrypy.HTTPError(405)
+        if not hmac.compare_digest(str(csrf).encode(), self._csrf_token.encode()):
+            raise cherrypy.HTTPError(403, 'invalid form token')
+
+    def _sources(self) -> list:
+        """Return the data sources in use"""
+        gateway = self.plugin.gateway
+        return ['api'] + [source for source, active in (('post', gateway.tcp), ('http', gateway.http)) if active]
+
+    def _gateway_sections(self) -> list:
+        """
+        Read the settings of the gateway
+
+        :return: list of dicts with title, rows of (name, value) and error
+        """
+        gateway = self.plugin.gateway
+        api = gateway.api
+
+        def details():
+            return [
+                ('Model', gateway.gateway_model),
+                ('MAC', gateway.mac_address),
+                ('IP', gateway.ip_address),
+                ('Port', gateway.port),
+                ('Firmware', gateway.firmware_version),
+            ]
+
+        def discovered():
+            return [
+                (f'{number}: {key}', device.get(key))
+                for number, device in enumerate(getattr(api, 'device_list', []), 1)
+                for key in ('model', 'mac', 'ip_address', 'ssid')
+            ]
+
+        def custom_server():
+            params = dict(api.get_custom_params())
+            if params.get('password'):
+                params['password'] = '********'
+            return list(params.items())
+
+        def per_channel(values: dict) -> list:
+            return [
+                (f'{channel + 1}: {key}', value) for channel, entry in values.items() for key, value in entry.items()
+            ]
+
+        readers = [
+            ('Gateway', details),
+            ('Gefundene Gateways', discovered),
+            ('Systemparameter', lambda: list(api.get_system_params().items())),
+            ('Eigener Server', custom_server),
+            ('Kalibrierung', lambda: list(api.get_calibration_coefficient().items())),
+            ('Kalibrierung Mehrkanal-Sensoren', lambda: per_channel(api.get_mulch_offset())),
+            ('Kalibrierung Bodenfeuchte', lambda: per_channel(api.get_soil_calibration())),
+            ('Kalibrierung PM2.5', lambda: [(ch + 1, value) for ch, value in api.get_pm25_offset().items()]),
+            ('Kalibrierung CO2', lambda: list(api.get_co2_offset().items())),
+        ]
+
+        sections = []
+        for title, reader in readers:
             try:
-                return json.dumps(data, default=str)
+                sections.append({'title': title, 'rows': reader(), 'error': None})
+            except GatewayIOError as e:
+                # every further request would run into the same timeouts
+                sections.append({'title': title, 'rows': [], 'error': str(e)})
+                break
             except Exception as e:
-                self.logger.error(f"get_data_html exception: {e}")
-        return {}
+                self.logger.debug(f'Reading "{title}" for the web interface failed: {e!r}')
+                sections.append({'title': title, 'rows': [], 'error': str(e)})
+        return sections
 
-    @cherrypy.expose
-    def reboot(self):
-        self.plugin.reboot()
-
-    @cherrypy.expose
-    def reset(self):
-        self.plugin.reset()
-
-    @cherrypy.expose
-    def check_firmware_update(self):
-        self.plugin.is_firmware_update_available()
-
-    @cherrypy.expose
-    def run_firmware_update(self):
-        self.plugin.update_firmware()
+    def _maintenance_rows(self) -> list:
+        """Return internal values of the plugin, shown at log level INFO and below"""
+        gateway = self.plugin.gateway
+        sensors = gateway.api.sensors
+        return [
+            ('last_lightning', gateway.last_lightning),
+            ('last_rain', gateway.last_rain),
+            ('rain_total_field', gateway.rain_total_field),
+            ('piezo_rain_total_field', gateway.piezo_rain_total_field),
+            ('sensors_missed', gateway.sensors_missed),
+            ('wind_avg10m', list(gateway.wind_avg10m)),
+            ('battery_and_signal_data', sensors.get_battery_and_signal_data()),
+            ('battery_description_data', sensors.get_battery_description_data()),
+        ]

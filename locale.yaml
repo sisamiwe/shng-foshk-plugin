@@ -1,10 +1,39 @@
 # translations for the web interface
 plugin_translations:
-    # Translations for the plugin specially for the web interface
-    'Wert 2':         {'de': '=', 'en': 'Value 2'}
-    'Wert 4':         {'de': '=', 'en': 'Value 4'}
-
-    # Alternative format for translations of longer texts:
-    'Hier kommt der Inhalt des Webinterfaces hin.':
-        de: '='
-        en: 'Here goes the content of the web interface.'
+    'Neustart des Gateways wurde ausgelöst.': {'de': '=', 'en': 'Restart of the gateway has been triggered.'}
+    'Neustart des Gateways ist fehlgeschlagen.': {'de': '=', 'en': 'Restart of the gateway failed.'}
+    'Reset des Gateways wurde ausgelöst.': {'de': '=', 'en': 'Reset of the gateway has been triggered.'}
+    'Reset des Gateways ist fehlgeschlagen.': {'de': '=', 'en': 'Reset of the gateway failed.'}
+    'Eine neue Firmware ist verfügbar.': {'de': '=', 'en': 'A new firmware is available.'}
+    'Die Firmware ist aktuell.': {'de': '=', 'en': 'The firmware is up to date.'}
+    'Die Firmware konnte nicht geprüft werden.': {'de': '=', 'en': 'The firmware could not be checked.'}
+    'Gateway-Modell': {'de': '=', 'en': 'Gateway model'}
+    'Adresse': {'de': '=', 'en': 'Address'}
+    'Verbundene Sensoren': {'de': '=', 'en': 'Connected sensors'}
+    'Abfragezyklus API': {'de': '=', 'en': 'API poll cycle'}
+    'Neustart': {'de': '=', 'en': 'Reboot'}
+    'Reset': {'de': '=', 'en': 'Reset'}
+    'Firmware prüfen': {'de': '=', 'en': 'Check firmware'}
+    'Wollen Sie das Gerät wirklich neu starten?': {'de': '=', 'en': 'Do you really want to reboot the device?'}
+    'Wollen Sie das Gerät wirklich resetten?': {'de': '=', 'en': 'Do you really want to reset the device?'}
+    'Wollen Sie die Firmware auf Aktualisierungen prüfen?': {'de': '=', 'en': 'Do you want to check for a firmware update?'}
+    'Daten': {'de': '=', 'en': 'Data'}
+    'Einstellungen': {'de': '=', 'en': 'Settings'}
+    'Wartung': {'de': '=', 'en': 'Maintenance'}
+    'Item': {'de': '=', 'en': 'Item'}
+    'Typ': {'de': '=', 'en': 'Type'}
+    'Foshk Attribut': {'de': '=', 'en': 'Foshk attribute'}
+    'Datenquelle': {'de': '=', 'en': 'Data source'}
+    'Wert': {'de': '=', 'en': 'Value'}
+    'Letztes Update': {'de': '=', 'en': 'Last update'}
+    'Letzte Änderung': {'de': '=', 'en': 'Last change'}
+    'Schlüssel': {'de': '=', 'en': 'Key'}
+    'Gateway': {'de': '=', 'en': 'Gateway'}
+    'Gefundene Gateways': {'de': '=', 'en': 'Discovered gateways'}
+    'Systemparameter': {'de': '=', 'en': 'System parameters'}
+    'Eigener Server': {'de': '=', 'en': 'Custom server'}
+    'Kalibrierung': {'de': '=', 'en': 'Calibration'}
+    'Kalibrierung Mehrkanal-Sensoren': {'de': '=', 'en': 'Calibration of multi channel sensors'}
+    'Kalibrierung Bodenfeuchte': {'de': '=', 'en': 'Soil moisture calibration'}
+    'Kalibrierung PM2.5': {'de': '=', 'en': 'PM2.5 calibration'}
+    'Kalibrierung CO2': {'de': '=', 'en': 'CO2 calibration'}
