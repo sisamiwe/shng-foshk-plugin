@@ -200,7 +200,7 @@ class Foshk(SmartPlugin):
             item_config_data_dict = {'foshk_attribute': foshk_attribute, 'source': source}
             self.add_item(item, config_data_dict=item_config_data_dict, mapping=f'{source}.{foshk_attribute}')
 
-            if foshk_attribute.startswith('set'):
+            if foshk_attribute.startswith('set') or foshk_attribute in (DataPoints.RESET[0], DataPoints.REBOOT[0]):
                 return self.update_item
 
     def update_item(self, item, caller=None, source=None, dest=None):
@@ -224,10 +224,12 @@ class Foshk(SmartPlugin):
                 self.logger.debug(f"update_item was called with item {item.property.path} from caller {caller}, source {source} and dest {dest}")
                 foshk_attribute = (self.get_iattr_value(item.conf, 'foshk_attribute')).lower()
 
-                if foshk_attribute == DataPoints.RESET[0]:
-                    self.reset()
-                elif foshk_attribute == DataPoints.REBOOT[0]:
-                    self.reboot()
+                commands = {DataPoints.RESET[0]: self.reset, DataPoints.REBOOT[0]: self.reboot}
+                # only True triggers, False must never reset or reboot the gateway
+                if foshk_attribute in commands and item():
+                    result = commands[foshk_attribute]()
+                    self.logger.info(f"{foshk_attribute} of gateway requested by {caller}: {result}")
+                    item(False, self.get_fullname())
 
     #############################################################
     #  Data Collections and Update Methods

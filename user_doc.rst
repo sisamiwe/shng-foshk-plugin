@@ -270,9 +270,9 @@ Nachfolgend eine Auflistung der möglichen Attribute für das Plugin im Format: 
 
 - rain_year: kumulierte Regenmenge des aktuellen Jahres [mm]
 
-- reboot: Reboot [None]
+- reboot: Startet das Gateway neu, wenn das Item auf True gesetzt wird; das Item springt danach auf False zurück [True/False]
 
-- reset: Reset [None]
+- reset: Setzt das Gateway zurück (Reset), wenn das Item auf True gesetzt wird; das Item springt danach auf False zurück [True/False]
 
 - sensor_warning: Sensorwarnung [True/False]
 

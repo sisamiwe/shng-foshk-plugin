@@ -61,3 +61,22 @@ def test_received_data_is_ignored_while_stopped(plugin):
 def test_version_in_metadata_matches_class():
     metadata = YAML(typ='safe').load(Path(__file__).parents[1].joinpath('plugin.yaml').read_text(encoding='utf-8'))
     assert metadata['plugin']['version'] == Foshk.PLUGIN_VERSION
+
+
+@pytest.mark.parametrize('command', ['reboot', 'reset'])
+def test_item_set_to_true_triggers_the_gateway_command_once(plugin, command):
+    item = MagicMock(conf={'foshk_attribute': command})
+    item.property.path = f'weather.{command}'
+    plugin.has_iattr = lambda conf, attr: attr in conf
+    plugin.get_iattr_value = lambda conf, attr: conf[attr]
+    update_item = plugin.parse_item(item)
+    plugin.alive = True
+
+    item.return_value = False
+    update_item(item, 'admin')
+    getattr(plugin.gateway, command).assert_not_called()
+
+    item.return_value = True
+    update_item(item, 'admin')
+    getattr(plugin.gateway, command).assert_called_once_with()
+    item.assert_called_with(False, 'foshk')

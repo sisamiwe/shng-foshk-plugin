@@ -277,13 +277,13 @@ class GatewayDriver(GatewayDevice):
         """Reboot the Gateway"""
 
         response = self.api.set_reboot()
-        return 'SUCCESS' if response[4] == 0 else 'FAIL'
+        return 'SUCCESS' if response and response[4] == 0 else 'FAIL'
 
     def reset(self):
         """Reset the Gateway"""
 
         response = self.api.set_reset()
-        return 'SUCCESS' if response[4] == 0 else 'FAIL'
+        return 'SUCCESS' if response and response[4] == 0 else 'FAIL'
 
     def update_firmware(self):
         """Update the Gateway firmware."""
