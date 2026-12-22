@@ -698,8 +698,11 @@ Dies dient der Maintenance bzw. Fehlersuche.
 Hintergrundinformationen
 ------------------------
 
-Die API um über Port 4600 aus einer Wetterstation die Messwerte auszulesen ist hier beschrieben:
-`Data Exchange TCP Protocol for GW1000,1100,1900,2000,2680,2650 <https://osswww.ecowitt.net/uploads/20220407/WN1900%20GW1000,1100%20WH2680,2650%20telenet%20v1.6.4.pdf>`_
+Die API, um über Port 45000 aus einer Wetterstation die Messwerte auszulesen, ist hier beschrieben:
+`TCP API Interface Communication Protocol V1.7.0 <https://oss.ecowitt.net/uploads/20260112/TCP%20API%20Interface%20Communication%20Protocol%20V1.7.0.pdf>`_
+
+Die lokale HTTP-Schnittstelle (GW1100, GW2000) ist hier beschrieben:
+`HTTP API interface Protocol V1.0.6 <https://oss.ecowitt.net/uploads/20260114/HTTP%20API%20interface%20Protocol%20(Generic)-(V1.0.6-2026-1-14)%20.pdf>`_
 
 Im englischsprachigem WXforum werden im Thread 'Fine Offset (FOSHK) Weather Stations i.e. consoles, sensors and clones
 <https://www.wxforum.net/index.php?topic=40730.0>'_ die verschiedenen Wetterstationen und Sensoren von unterschiedlichen Lieferanten
