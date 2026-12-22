@@ -28,6 +28,7 @@ from lib.utils import Utils
 from lib.network import Tcp_server
 
 from .config import *
+from .exceptions import *
 from .utility import *
 from .meteocalcs import *
 from .datapoints import *
@@ -51,7 +52,7 @@ class GatewayTcp(object):
 
         # set server ip and port
         ip = self._plugin_instance.get_local_ipv4_address()
-        port = self._select_port_for_tcp_server(8080)
+        port = self._select_port_for_tcp_server(8080, ip)
         self.gw_config.post_server_ip = ip
         self.gw_config.post_server_port = port
 
@@ -69,10 +70,14 @@ class GatewayTcp(object):
             pass
         
     def run_server(self):
-        self.server.start()
+        """Start listening for data uploaded by the gateway"""
+        if self.server:
+            self.server.start()
 
     def stop_server(self):
-        self.server.close()
+        """Stop listening for data uploaded by the gateway"""
+        if self.server:
+            self.server.close()
 
     def handle_connection(self, server, client):
         """
@@ -97,38 +102,36 @@ class GatewayTcp(object):
         :type data: string
         """
 
-        self.logger.debug(f'Received packet from {client.ip}:{client.port} via HTTP with content {data=}.')
+        self.logger.debug(f'Received packet from {client.ip}:{client.port} via HTTP with content {obfuscate_passwords(data)}.')
 
-        # Split the request into headers and body
-        headers, body = data.split('\r\n\r\n', 1)
+        # the body follows the headers, a header-only or foreign packet carries no data
+        body = data.partition('\r\n\r\n')[2] or data
+        if '&' not in body.split('\n', 1)[0]:
+            return
 
-        if DebugLogConfig.tcp:
-            self.logger.debug(f"raw post_data={body}")
+        # the network module only logs errors of callbacks on debug level, so report them here
+        try:
+            data_dict = self.parser.parse_live_data(body, client.ip)
+            if DebugLogConfig.tcp:
+                self.logger.debug(f"parsed post_data={data_dict}")
+            self.callback(data_dict)
+        except Exception as e:
+            self.logger.warning(f'Data uploaded by {client.ip} could not be processed: {e!r}')
 
-        # parse body
-        data_dict = self.parser.parse_live_data(body, client.ip)
-
-        if DebugLogConfig.tcp:
-            self.logger.debug(f"parsed post_data={data_dict}")
-
-        self.callback(data_dict)
-
-    def _select_port_for_tcp_server(self, port: int) -> int:
+    def _select_port_for_tcp_server(self, port: int, host: str) -> int:
         """
-        Check if default port for tcp server is free and can be used
+        Return the first free port for the tcp server
 
-        :param port: port number to be used
+        :param port: first port number to be tried
+        :param host: address the server will listen on
         :return: selected port
         """
 
-        for attempt in range(20):
-            port = port + attempt
-            # self.logger.debug(f"try port={port}")
-            if is_port_in_use(port):
-                self.logger.debug(f"select_port_for_tcp_server: Port {port} is already in use. Trying next one...")
-            else:
-                # self.logger.debug(f"select_port_for_tcp_server: Port {port} can be used")
-                return port
+        for candidate in range(port, port + 20):
+            if not is_port_in_use(candidate, host):
+                return candidate
+            self.logger.debug(f"select_port_for_tcp_server: Port {candidate} is already in use. Trying next one...")
+        raise GatewayIOError(f'No free port in range {port}-{port + 19} for receiving data')
 
 
 class TcpParser(object):

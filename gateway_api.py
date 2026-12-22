@@ -1175,7 +1175,7 @@ class ApiParser(object):
         b'\x68': ('decode_wn34', 3, DataPoints.TF_USR6[0]),
         b'\x69': ('decode_wn34', 3, DataPoints.TF_USR7[0]),
         b'\x6A': ('decode_wn34', 3, DataPoints.TF_USR8[0]),
-        b'\x6B': ('decode_wh46', 24, DataPoints.SENSOR_WH45[0]),             # WH46 battery data is not obtained from live data rather it is obtained from sensor ID data
+        b'\x6B': ('decode_wh46', 24, DataPoints.SENSOR_WH46[0]),             # WH46 battery data is not obtained from live data rather it is obtained from sensor ID data
         b'\x6C': ('decode_memory', 4, DataPoints.HEAP[0]),
         b'\x70': ('decode_wh45', 16, DataPoints.SENSOR_WH45[0]),             # WH45 battery data is not obtained from live data rather it is obtained from sensor ID data
         b'\x71': (None, None, None),                                         # placeholder for unknown field 0x71
@@ -1788,7 +1788,7 @@ class ApiParser(object):
         data_dict['id'] = data[1:1 + id_size].decode()
         pw_size = data[1 + id_size]
         data_dict['password'] = data[2 + id_size:2 + id_size + pw_size].decode()
-        stn_num_size = data[1 + id_size]
+        stn_num_size = data[2 + id_size + pw_size]
         data_dict['station_num'] = data[3 + id_size + pw_size:3 + id_size + pw_size + stn_num_size].decode()
         # return the parsed response
         return data_dict
@@ -1885,7 +1885,7 @@ class ApiParser(object):
         index += 1
         data_dict['server'] = data[index:index + server_size].decode()
         index += server_size
-        data_dict['port'] = struct.unpack(">h", data[index:index + 2])[0]
+        data_dict['port'] = struct.unpack(">H", data[index:index + 2])[0]
         index += 2
         data_dict['interval'] = struct.unpack(">h", data[index:index + 2])[0]
         index += 2

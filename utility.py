@@ -94,12 +94,12 @@ def timestamp_to_string(ts: int, format_str: str = "%Y-%m-%d %H:%M:%S %Z") -> Un
         return "******* N/A *******     (    N/A   )"
 
 
-def ver_str_to_num(s: str) -> Union[None, int]:
-    """Extract Version Number of Firmware out of String"""
+def ver_str_to_num(s: str) -> Union[None, tuple]:
+    """Extract the version number of a firmware string as a comparable tuple, e.g. 'GW2000A_V2.1.4' -> (2, 1, 4)"""
 
     try:
         vpos = s.index("V")+1
-        return int(s[vpos:].replace(".", ""))
+        return tuple(int(part) for part in s[vpos:].split("."))
     except ValueError:
         return
 
@@ -130,10 +130,13 @@ def is_port_valid(port: int) -> bool:
     return True if 1 <= port <= 65535 else False
 
 
-def is_port_in_use(port: int) -> bool:
-    """Check if default port for tcp server is free and can be used"""
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        return s.connect_ex(('127.0.0.1', port)) == 0
+def is_port_in_use(port: int, host: str = '127.0.0.1') -> bool:
+    """Check if a server already listens on the port, on the loopback or the given address"""
+    for address in {'127.0.0.1', host}:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            if s.connect_ex((address, port)) == 0:
+                return True
+    return False
 
 
 def utcdatetimestr_to_datetime(utc_datetime_str: str) -> Union[datetime, None]:

@@ -110,6 +110,9 @@ class Sensors(object):
         # get interface config
         self.gw_config = self._plugin_instance.gw_config
 
+        # the names depend on the configuration, so every instance needs its own copy
+        self.sensor_ids = {address: dict(sensor) for address, sensor in Sensors.sensor_ids.items()}
+
         # If WH32 sensor is used, decode that, otherwise it will decode to WH26 by default
         if self.gw_config.use_wh32:
             # set the WH24 sensor id decode dict entry
@@ -222,7 +225,7 @@ class Sensors(object):
 
         data = {}
         for sensor in self.get_connected_addresses():
-            sensor_name = Sensors.sensor_ids[sensor]['name'][0]
+            sensor_name = self.sensor_ids[sensor]['name'][0]
             data[f'{sensor_name}{MasterKeys.BATTERY_EXTENTION}'] = self.get_battery_state(sensor)
             data[f'{sensor_name}{MasterKeys.SIGNAL_EXTENTION}'] = self.get_signal_level(sensor)
         return data
@@ -255,7 +258,7 @@ class Sensors(object):
         if value is None:
             return 'Unknown'
 
-        if Sensors.sensor_ids[address].get('name') in Sensors.no_low:
+        if Sensors.sensor_ids[address]['name'][0] in Sensors.no_low:
             # we have a sensor for which no low battery cut-off data exists
             return None
 

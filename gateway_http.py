@@ -287,13 +287,14 @@ class HttpParser(object):
                     key = self.http_data_struct.get(sensor['id'])
                     value = parse_value(sensor.get('val'), sensor.get('unit'))
                     if key:
-                        data_dict.update({key: value})
+                        # the piezo gauge uses the same ids as the traditional one
+                        data_dict.update({f"{MasterKeys.PIEZO}{key}" if entry == 'piezoRain' else key: value})
                     else:
                         self.logger.info(f"Parsing for {sensor['id']=} not defined. {key=}, {value=}")
 
                     battery = sensor.get('battery')
                     if battery:
-                        data_dict.update({f"{self.sensor_names[entry]['name'][0]}{MasterKeys.BATTERY_EXTENTION}": parse_value(battery)})
+                        data_dict.update({f"{self.sensor_names[entry]['name']}{MasterKeys.BATTERY_EXTENTION}": parse_value(battery)})
 
             # parse wh25
             elif entry in ['wh25']:
@@ -315,7 +316,7 @@ class HttpParser(object):
                 for sensor in data[entry]:
                     for detail in sensor:
                         if 'battery' in detail:
-                            key = f"{self.sensor_names[entry]['name'][0]}{MasterKeys.BATTERY_EXTENTION}"
+                            key = f"{self.sensor_names[entry]['name']}{MasterKeys.BATTERY_EXTENTION}"
                             raw_value = parse_value(sensor[detail])
                             batt_fn = self.sensor_names[entry]['batt_fn']
                             value = getattr(self, batt_fn)(raw_value)
@@ -338,7 +339,8 @@ class HttpParser(object):
                     for detail in sensor:
                         value = None
                         if 'battery' in detail:
-                            key = f"{self.sensor_names[entry]['name'][0]}{channel}{MasterKeys.BATTERY_EXTENTION}"
+                            name = f"{self.sensor_names[entry]['name']}{MasterKeys.SEPARATOR}{MasterKeys.CHANNEL}{channel}"
+                            key = f"{name}{MasterKeys.BATTERY_EXTENTION}"
                             raw_value = parse_value(sensor[detail])
                             batt_fn = self.sensor_names[entry]['batt_fn']
                             value = getattr(self, batt_fn)(raw_value)

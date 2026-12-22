@@ -336,7 +336,7 @@ class GatewayDriver(GatewayDevice):
         """
 
         self.gw_config.custom_params = self.api.get_custom_params()
-        new_custom_params = {'id': custom_server_id, 'password': custom_password, 'server': custom_host, 'port': custom_port, 'interval': custom_interval, 'protocol type': ['Ecowitt', 'WU'][int(custom_type)], 'active': bool(int(custom_enabled))}
+        new_custom_params = {'id': custom_server_id, 'password': custom_password, 'server': custom_host, 'port': custom_port, 'interval': custom_interval, 'type': int(custom_type), 'active': int(custom_enabled)}
 
         if new_custom_params.items() <= self.gw_config.custom_params.items():
             if DebugLogConfig.gateway:
@@ -358,7 +358,11 @@ class GatewayDriver(GatewayDevice):
     def is_firmware_update_available_file(self) -> tuple:
         """Check if firmware update is available for Gateways not support http requests"""
 
-        fw_info = requests.get(self.gw_config.FW_UPDATE_URL)
+        try:
+            fw_info = requests.get(self.gw_config.FW_UPDATE_URL, timeout=self.gw_config.request_timeout)
+        except requests.RequestException as e:
+            self.logger.warning(f"Firmware information could not be loaded: {e}")
+            return None, 'unknown', []
         if DebugLogConfig.gateway:
             self.logger.debug(f"check_firmware_update: getting firmware update info from {self.gw_config.FW_UPDATE_URL} results in status={fw_info.status_code}")
 
@@ -384,6 +388,8 @@ class GatewayDriver(GatewayDevice):
 
             else:
                 return False, latest_firmware, []
+
+        return None, 'unknown', []
 
     def is_firmware_update_available(self) -> bool:
         """Whether a device firmware update is available or not.

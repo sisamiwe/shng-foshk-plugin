@@ -53,8 +53,9 @@ class Foshk(SmartPlugin):
     """Main class of the Plugin. Does all plugin specific stuff and provides the update functions for the items."""
 
     PLUGIN_VERSION = '2.0.0'
+    ALLOW_MULTIINSTANCE = True
 
-    def __init__(self, sh):
+    def __init__(self, sh=None, **kwargs):
         """Initializes the plugin"""
 
         # call init code of parent class (SmartPlugin)
@@ -105,9 +106,6 @@ class Foshk(SmartPlugin):
                           'use_wh32': self.get_parameter_value('Use_of_WH32'),
                           'ignore_wh40_batt': self.get_parameter_value('Ignore_WH40_Battery'),
                           'discovery_method': self.get_parameter_value('Discovery_Method'),
-                          'lat': self.get_sh()._lat,
-                          'lon': self.get_sh()._lon,
-                          'alt': self.get_sh()._elev,
                           'lang': self.get_sh().get_defaultlanguage(),
                           'post_server_cycle': max(_ecowitt_data_cycle, 16) if _ecowitt_data_cycle else 0,
                           }
@@ -120,14 +118,12 @@ class Foshk(SmartPlugin):
             self.logger.debug(f"Start interrogating.....")
             self.gateway = GatewayDriver(plugin_instance=self)
             self.logger.debug(f"Interrogating {self.gateway.gateway_model} at {self.gateway.ip_address}:{self.gateway.port}")
-        except GatewayIOError:
-            self.logger.error(f"Unable to connect to device: {self.gw_config.ip_address}")
-            self.gateway = None
+        except (GatewayConnectError, GatewayIOError) as e:
+            self.logger.error(f"Unable to connect to device {self.gw_config.ip_address}: {e}")
             self._init_complete = False
+            return
 
-        # get webinterface
-        if not self.init_webinterface(WebInterface):
-            self.logger.warning("Webinterface not initialized")
+        self.init_webinterface(WebInterface)
 
     def run(self):
         """Run method for the plugin"""
@@ -144,8 +140,11 @@ class Foshk(SmartPlugin):
 
         self.alive = True
 
-        self.gateway.run()
-        self._update_gateway_meta_data()
+        try:
+            self.gateway.run()
+            self._update_gateway_meta_data()
+        except GatewayIOError as e:
+            self.logger.error(f"Gateway did not answer during start: {e}")
 
         # let the plugin change the state of pause_item
         if self._pause_item:
@@ -227,8 +226,12 @@ class Foshk(SmartPlugin):
                 commands = {DataPoints.RESET[0]: self.reset, DataPoints.REBOOT[0]: self.reboot}
                 # only True triggers, False must never reset or reboot the gateway
                 if foshk_attribute in commands and item():
-                    result = commands[foshk_attribute]()
-                    self.logger.info(f"{foshk_attribute} of gateway requested by {caller}: {result}")
+                    try:
+                        result = commands[foshk_attribute]()
+                    except GatewayIOError as e:
+                        self.logger.error(f"{foshk_attribute} of gateway requested by {caller} failed: {e}")
+                    else:
+                        self.logger.info(f"{foshk_attribute} of gateway requested by {caller}: {result}")
                     item(False, self.get_fullname())
 
     #############################################################
@@ -362,6 +365,12 @@ class Foshk(SmartPlugin):
     #############################################################
     #  Public Methods
     #############################################################
+
+    def get_data_snapshot(self) -> dict:
+        """Return a copy of the received data, safe to iterate while new data arrives"""
+
+        with self._data_lock:
+            return {key: dict(values) for key, values in self.data_dict.items()}
 
     def reboot(self):
         """Reboot device"""

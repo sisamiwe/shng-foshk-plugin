@@ -1,0 +1,140 @@
+import logging
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+import pytest
+
+from plugins.priv_foshk import Foshk
+from plugins.priv_foshk.config import GatewayConfig
+from plugins.priv_foshk.exceptions import GatewayConnectError, GatewayIOError
+from plugins.priv_foshk.gateway_api import ApiParser
+from plugins.priv_foshk.gateway_device import GatewayDevice
+from plugins.priv_foshk.gateway_driver import GatewayDriver
+from plugins.priv_foshk.gateway_http import HttpParser
+from plugins.priv_foshk.gateway_tcp import GatewayTcp
+from plugins.priv_foshk.utility import ver_str_to_num
+
+
+@pytest.fixture
+def plugin():
+    gw_config = GatewayConfig()
+    return SimpleNamespace(logger=logging.getLogger('test_foshk'), gw_config=gw_config)
+
+
+@pytest.fixture
+def device(plugin):
+    device = GatewayDevice.__new__(GatewayDevice)
+    device.logger = plugin.logger
+    device.battery_warning = None
+    device.leakage_warning = False
+    device.sensors_all = []
+    device.sensors_missed = {}
+    return device
+
+
+def test_unreachable_gateway_ends_the_initialisation(monkeypatch):
+    def connect(plugin_instance):
+        raise GatewayConnectError('timeout')
+
+    monkeypatch.setattr('plugins.priv_foshk.GatewayDriver', connect)
+    monkeypatch.setattr('plugins.priv_foshk.Shtime', MagicMock())
+    parameters = {'Gateway_IP': '192.0.2.1', 'Gateway_Port': 45000, 'Gateway_Poll_Cycle': 20, 'Ecowitt_Data_Cycle': 0}
+    monkeypatch.setattr(Foshk, 'get_parameter_value', lambda self, name: parameters.get(name), raising=False)
+    monkeypatch.setattr(Foshk, 'get_fullname', lambda self: 'foshk')
+    monkeypatch.setattr(Foshk, 'get_sh', lambda self: MagicMock())
+    monkeypatch.setattr(Foshk, 'logger', logging.getLogger('test_foshk'), raising=False)
+
+    assert Foshk()._init_complete is False
+
+
+@pytest.mark.parametrize('state, critical', [('OK', False), ('DC', False), (None, False), ('low', True)])
+def test_only_weak_batteries_raise_the_warning(device, state, critical):
+    data = {}
+    device.check_battery(data, {'wh41_ch1': state})
+    assert data['battery_warning'] is critical
+
+
+def test_sensor_is_only_lost_after_consecutive_cycles(device):
+    data = {}
+    for connected in ([b'a'], [], [b'a'], []):
+        device.check_sensors(data, connected)
+    assert data['sensor_warning'] is False
+
+    device.check_sensors(data, [])
+    assert data['sensor_warning'] is True
+
+
+def test_leakage_warning_is_a_bool(device):
+    assert device.get_leakage_warning({}) is False
+    assert device.get_leakage_warning({'leak1': True, 'leak2': True}) is True
+    assert device.get_leakage_warning({}) is False
+
+
+def test_wh46_data_is_decoded(plugin):
+    parser = ApiParser(plugin)
+    data = parser.parse_addressed_data(b'\x6b' + bytes(24), parser.api_data_struct)
+    assert data['pm4'] == 0
+
+
+def test_http_piezo_rain_does_not_overwrite_the_rain_gauge(plugin):
+    data = HttpParser(plugin).parse_livedata(
+        {'rain': [{'id': '0x10', 'val': '1.0 mm'}], 'piezoRain': [{'id': '0x10', 'val': '2.0 mm', 'battery': '5'}]}
+    )
+    assert (data['rain_day'], data['p_rain_day'], data['ws90_batt']) == (1, 2, 5)
+
+
+def test_http_channel_battery_has_the_key_of_the_sensor(plugin):
+    data = HttpParser(plugin).parse_livedata({'ch_soil': [{'channel': '2', 'humidity': '30%', 'battery': '4'}]})
+    assert data['wh51_ch2_batt'] == 4
+
+
+def test_unchanged_custom_server_settings_are_not_written(plugin):
+    driver = GatewayDriver.__new__(GatewayDriver)
+    driver.logger, driver.gw_config, driver.api = plugin.logger, plugin.gw_config, MagicMock()
+    driver.api.get_custom_params.return_value = {
+        'id': '',
+        'password': '',
+        'server': '192.0.2.2',
+        'port': 8081,
+        'interval': 20,
+        'type': 0,
+        'active': 1,
+    }
+
+    assert driver.set_custom_params(custom_host='192.0.2.2', custom_port=8081, custom_interval=20) == 'NO NEED'
+    driver.api.set_custom_params.assert_not_called()
+
+
+def test_firmware_versions_are_compared_by_their_parts():
+    assert ver_str_to_num('V1.7.10') < ver_str_to_num('V1.8.0')
+    assert ver_str_to_num('GW2000A_V2.1.4') == (2, 1, 4)
+    assert ver_str_to_num('unknown') is None
+
+
+@pytest.fixture
+def receiver(plugin):
+    receiver = GatewayTcp.__new__(GatewayTcp)
+    receiver.logger, receiver.parser, receiver.callback = plugin.logger, MagicMock(), MagicMock()
+    return receiver
+
+
+def test_request_without_data_is_ignored(receiver):
+    receiver.handle_received_data(None, MagicMock(), 'POST /data/report/ HTTP/1.1\r\nHost: shng')
+    receiver.callback.assert_not_called()
+
+
+def test_error_while_processing_an_upload_is_reported(receiver, caplog):
+    receiver.parser.parse_live_data.side_effect = ValueError('broken')
+    receiver.handle_received_data(None, MagicMock(), 'POST / HTTP/1.1\r\n\r\nPASSKEY=abc&tempf=1')
+
+    assert 'could not be processed' in caplog.text
+    assert 'abc' not in caplog.text
+
+
+def test_receiver_uses_the_next_free_port(receiver, monkeypatch):
+    monkeypatch.setattr('plugins.priv_foshk.gateway_tcp.is_port_in_use', lambda port, host: port < 8082)
+    assert receiver._select_port_for_tcp_server(8080, '192.0.2.2') == 8082
+
+    monkeypatch.setattr('plugins.priv_foshk.gateway_tcp.is_port_in_use', lambda port, host: True)
+    with pytest.raises(GatewayIOError):
+        receiver._select_port_for_tcp_server(8080, '192.0.2.2')

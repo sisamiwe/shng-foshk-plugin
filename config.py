@@ -153,11 +153,6 @@ class GatewayConfig:
     # custom params for data server upload
     custom_params: dict = None
 
-    # postion of local installation
-    lat: float = None
-    lon: float = None
-    alt: float = None
-
     # language of installation
     lang: str = 'de'
 

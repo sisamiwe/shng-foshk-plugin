@@ -80,7 +80,7 @@ class GatewayDevice(object):
         self.storm_warning = None
         self.storm_time = None
         self.storm_warning_start_time = None
-        self.leakage_warning = None
+        self.leakage_warning = False
 
     def _load_pickle(self, filename: str, expires: bool = True) -> tuple:
         """
@@ -240,7 +240,7 @@ class GatewayDevice(object):
         :param data: dict of parsed Ecowitt Gateway data
         """
 
-        if any(k in data for k in (DataPoints.WINDDIRECTION[0], DataPoints.WINDSPEED[0], DataPoints.GUSTSPEED[0])):
+        if all(k in data for k in (DataPoints.WINDDIRECTION[0], DataPoints.WINDSPEED[0], DataPoints.GUSTSPEED[0])):
             self.wind_avg10m.append([int(time.time()), data[DataPoints.WINDSPEED[0]], data[DataPoints.WINDDIRECTION[0]], data[DataPoints.GUSTSPEED[0]]])
 
             if DataPoints.WINDSPEED_AVG10M[0] not in data:
@@ -620,18 +620,9 @@ class GatewayDevice(object):
     def get_leakage_warning(self, data):
         """Create leakage warning flag based on leakage sensors"""
 
-        def check_leakage():
-            outstr = ""
-            for i in [DataPoints.LEAK1[0], DataPoints.LEAK2[0], DataPoints.LEAK3[0], DataPoints.LEAK4[0]]:
-                value = data.get(i)
-                if value:
-                    outstr += i + ","
-                if len(outstr) > 0 and outstr[-1] == ",":
-                    outstr = outstr[:-1]
-            return outstr.strip()
-
-        leakage = check_leakage()
-        if leakage != "":
+        sensors = (DataPoints.LEAK1[0], DataPoints.LEAK2[0], DataPoints.LEAK3[0], DataPoints.LEAK4[0])
+        leakage = ', '.join(sensor for sensor in sensors if data.get(sensor))
+        if leakage:
             if not self.leakage_warning:
                 self.logger.warning(f"<WARNING> leakage reported for sensor(s) {leakage}!")
                 self.leakage_warning = True
@@ -648,7 +639,8 @@ class GatewayDevice(object):
         batterycheck = ''
         # iterate over data to look for critical battery
         for key in battery_data:
-            if battery_data[key] != 'OK':
+            # 'DC' is a sensor on external power, None a sensor without a low battery state
+            if battery_data[key] not in ('OK', 'DC', None):
                 if batterycheck != '':
                     batterycheck += ', '
                 batterycheck += key
@@ -668,6 +660,9 @@ class GatewayDevice(object):
 
         # log all found sensors during runtime
         self.sensors_all = list(set(self.sensors_all + connected_sensors))
+        # only consecutive cycles count, so forget sensors which are back
+        for sensor in connected_sensors:
+            self.sensors_missed.pop(sensor, None)
         # check if all sensors are still connected, create log entry data field
         if set(connected_sensors) == set(self.sensors_all):
             if DebugLogConfig.gateway:
