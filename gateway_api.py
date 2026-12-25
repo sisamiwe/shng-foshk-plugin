@@ -29,10 +29,15 @@
 #########################################################################
 
 
-from .sensors import *
-from .utility import *
-from .config import *
-from .exceptions import *
+import socket
+import struct
+import time
+from datetime import datetime, timezone
+from .config import DebugLogConfig
+from .datapoints import DataPoints, MasterKeys
+from .exceptions import GatewayIOError, InvalidChecksum, UnknownApiCommand
+from .sensors import Sensors
+from .utility import byte_to_int, bytes_to_hex, int_to_bytes, to_int
 
 
 class GatewayApi(object):
@@ -55,8 +60,8 @@ class GatewayApi(object):
     API_COMMANDS = {
         'CMD_WRITE_SSID': b'\x11',
         'CMD_BROADCAST': b'\x12',
-        'CMD_READ_ECOWITT': b'\x1E',
-        'CMD_WRITE_ECOWITT': b'\x1F',
+        'CMD_READ_ECOWITT': b'\x1e',
+        'CMD_WRITE_ECOWITT': b'\x1f',
         'CMD_READ_WUNDERGROUND': b'\x20',
         'CMD_WRITE_WUNDERGROUND': b'\x21',
         'CMD_READ_WOW': b'\x22',
@@ -67,12 +72,12 @@ class GatewayApi(object):
         'CMD_GW1000_LIVEDATA': b'\x27',
         'CMD_GET_SOILHUMIAD': b'\x28',
         'CMD_SET_SOILHUMIAD': b'\x29',
-        'CMD_READ_CUSTOMIZED': b'\x2A',
-        'CMD_WRITE_CUSTOMIZED': b'\x2B',
-        'CMD_GET_MulCH_OFFSET': b'\x2C',
-        'CMD_SET_MulCH_OFFSET': b'\x2D',
-        'CMD_GET_PM25_OFFSET': b'\x2E',
-        'CMD_SET_PM25_OFFSET': b'\x2F',
+        'CMD_READ_CUSTOMIZED': b'\x2a',
+        'CMD_WRITE_CUSTOMIZED': b'\x2b',
+        'CMD_GET_MulCH_OFFSET': b'\x2c',
+        'CMD_SET_MulCH_OFFSET': b'\x2d',
+        'CMD_GET_PM25_OFFSET': b'\x2e',
+        'CMD_SET_PM25_OFFSET': b'\x2f',
         'CMD_READ_SSSS': b'\x30',
         'CMD_WRITE_SSSS': b'\x31',
         'CMD_READ_RAINDATA': b'\x34',
@@ -81,9 +86,9 @@ class GatewayApi(object):
         'CMD_WRITE_GAIN': b'\x37',
         'CMD_READ_CALIBRATION': b'\x38',
         'CMD_WRITE_CALIBRATION': b'\x39',
-        'CMD_READ_SENSOR_ID': b'\x3A',
-        'CMD_WRITE_SENSOR_ID': b'\x3B',
-        'CMD_READ_SENSOR_ID_NEW': b'\x3C',
+        'CMD_READ_SENSOR_ID': b'\x3a',
+        'CMD_WRITE_SENSOR_ID': b'\x3b',
+        'CMD_READ_SENSOR_ID_NEW': b'\x3c',
         'CMD_WRITE_REBOOT': b'\x40',
         'CMD_WRITE_RESET': b'\x41',
         'CMD_WRITE_UPDATE': b'\x43',
@@ -96,12 +101,12 @@ class GatewayApi(object):
         'CMD_WRITE_RSTRAIN_TIME': b'\x56',
         'CMD_READ_RAIN': b'\x57',
         'CMD_WRITE_RAIN': b'\x58',
-        'CMD_GET_MulCH_T_OFFSET': b'\x59'
+        'CMD_GET_MulCH_T_OFFSET': b'\x59',
     }
 
     # header used in each API command and response packet
     HEADER = b'\xff\xff'
-    
+
     def __init__(self, plugin_instance):
 
         # get instance
@@ -124,7 +129,7 @@ class GatewayApi(object):
                     # discover devices on the local network, the result is a list of dicts in IP address order with each dict containing data for a unique discovered device
                     self.device_list = self.discover()
                 except socket.error as e:
-                    self.logger.error(f"Unable to detect device IP address and port: {e} ({type(e)})")
+                    self.logger.error(f'Unable to detect device IP address and port: {e} ({type(e)})')
                     raise
                 else:
                     # did we find any devices
@@ -133,26 +138,32 @@ class GatewayApi(object):
                         disc_ip = self.device_list[0]['ip_address']
                         disc_port = self.device_list[0]['port']
                         # log the fact as well as what we found
-                        gw1000_str = ', '.join([':'.join(['%s:%d' % (d['ip_address'], d['port'])]) for d in self.device_list])
+                        gw1000_str = ', '.join(
+                            [':'.join(['%s:%d' % (d['ip_address'], d['port'])]) for d in self.device_list]
+                        )
                         if len(self.device_list) == 1:
-                            stem = f"{self.device_list[0]['model']} was"
+                            stem = f'{self.device_list[0]["model"]} was'
                         else:
-                            stem = "Multiple devices were"
-                        self.logger.info(f"{stem} found: {gw1000_str}. First one selected for plugin. To use dedicated one, define IP of dedicated Gateway in Plugin Setup.")
+                            stem = 'Multiple devices were'
+                        self.logger.info(
+                            f'{stem} found: {gw1000_str}. First one selected for plugin. To use dedicated one, define IP of dedicated Gateway in Plugin Setup.'
+                        )
                         self.gw_config.ip_address = disc_ip
                         self.gw_config.port = disc_port
                         break
                     else:
                         # did not discover any device so log it
                         if DebugLogConfig.api:
-                            self.logger.debug(f"Failed to detect device IP address and/or port after {attempt + 1,} attempts")
+                            self.logger.debug(
+                                f'Failed to detect device IP address and/or port after {(attempt + 1,)} attempts'
+                            )
                         # do we try again or raise an exception
                         if attempt < self.gw_config.max_tries - 1:
                             # we still have at least one more try left so sleep and try again
                             time.sleep(self.gw_config.retry_wait)
                         else:
                             # we've used all our tries, log it and raise an exception
-                            _msg = f"Failed to detect device IP address and/or port after {attempt + 1,} attempts"
+                            _msg = f'Failed to detect device IP address and/or port after {(attempt + 1,)} attempts'
                             self.logger.error(_msg)
                             raise GatewayIOError(_msg)
 
@@ -219,7 +230,7 @@ class GatewayApi(object):
         # set timeout
         s.settimeout(self.gw_config.broadcast_timeout)
         # bind our socket to the port we are using
-        s.bind(("", self.gw_config.discovery_port))
+        s.bind(('', self.gw_config.discovery_port))
         # initialise a list for the results as multiple devices may respond
         result_list = []
         # get the current time
@@ -244,14 +255,14 @@ class GatewayApi(object):
                 self._check_response(response, self.API_COMMANDS['CMD_BROADCAST'])
             except InvalidChecksum as e:
                 # the response was not valid, log it and attempt again if we haven't had too many attempts already
-                self.logger.debug(f"Invalid discovery response received: {e}")
+                self.logger.debug(f'Invalid discovery response received: {e}')
             except UnknownApiCommand:
                 # most likely we have encountered a device that does not understand the command, possibly due to an old or
                 # outdated firmware version, raise the exception for our caller to deal with
                 raise
             except Exception as e:
                 # Some other error occurred in check_response(), perhaps the response was malformed. Log the stack trace but continue.
-                self.logger.error(f"Unexpected exception occurred while checking discovery response: {e}")
+                self.logger.error(f'Unexpected exception occurred while checking discovery response: {e}')
 
             else:
                 # we have a valid response so decode the response
@@ -292,8 +303,10 @@ class GatewayApi(object):
         s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, ttl)
         packet = self._build_cmd_packet('CMD_BROADCAST')
         if DebugLogConfig.api:
-            self.logger.debug(f"Sending broadcast packet <{packet}> in Hex: '{bytes_to_hex(packet)}' to '{self.gw_config.broadcast_address}:{self.gw_config.broadcast_port}'")
-        
+            self.logger.debug(
+                f"Sending broadcast packet <{packet}> in Hex: '{bytes_to_hex(packet)}' to '{self.gw_config.broadcast_address}:{self.gw_config.broadcast_port}'"
+            )
+
         # initialise a list for the results as multiple devices may respond
         result_list = []
         s.sendto(packet, (self.gw_config.broadcast_address, self.gw_config.broadcast_port))
@@ -301,11 +314,13 @@ class GatewayApi(object):
             try:
                 response = s.recv(1024)
                 if DebugLogConfig.api:
-                    self.logger.debug(f"Received broadcast response in HEX '{bytes_to_hex(response)}' and in Bytes {response}")
+                    self.logger.debug(
+                        f"Received broadcast response in HEX '{bytes_to_hex(response)}' and in Bytes {response}"
+                    )
             except socket.timeout:
                 break
             except socket.error as e:
-                self.logger.warning(f"Socket Error {e!r} occurred.")
+                self.logger.warning(f'Socket Error {e!r} occurred.')
                 raise
             else:
                 try:
@@ -316,7 +331,9 @@ class GatewayApi(object):
                 except UnknownApiCommand:
                     raise
                 except Exception as e:
-                    self.logger.error(f"Unexpected exception occurred while checking response to command 'CMD_BROADCAST': {e}")
+                    self.logger.error(
+                        f"Unexpected exception occurred while checking response to command 'CMD_BROADCAST': {e}"
+                    )
                 else:
                     device = self.decode_broadcast_response(response)
                     if not any((d['mac'] == device['mac']) for d in result_list):
@@ -361,23 +378,23 @@ class GatewayApi(object):
         # obtain the response size, it's a big endian short (two byte) integer
         resp_size = struct.unpack('>H', raw_data[3:5])[0]
         # now extract the actual data payload
-        data = raw_data[5:resp_size + 2]
+        data = raw_data[5 : resp_size + 2]
         # initialise a dict to hold our result
         data_dict = dict()
         # extract and decode the MAC address
-        data_dict['mac'] = bytes_to_hex(data[0:6], separator=":")
+        data_dict['mac'] = bytes_to_hex(data[0:6], separator=':')
         # extract and decode the IP address
         data_dict['ip_address'] = '%d.%d.%d.%d' % struct.unpack('>BBBB', data[6:10])
         # extract and decode the port number
-        data_dict['port'] = struct.unpack('>H', data[10: 12])[0]
+        data_dict['port'] = struct.unpack('>H', data[10:12])[0]
         # get the SSID as a bytestring
         ssid_b = data[13:]
         # create a format string so the SSID string can be unpacked into its bytes, remember the length can vary
-        ssid_format = "B" * len(ssid_b)
+        ssid_format = 'B' * len(ssid_b)
         # unpack the SSID bytestring, we now have a tuple of integers representing each of the bytes
         ssid_t = struct.unpack(ssid_format, ssid_b)
         # convert the sequence of bytes to unicode characters and assemble as a string and return the result
-        data_dict['ssid'] = "".join([chr(x) for x in ssid_t])
+        data_dict['ssid'] = ''.join([chr(x) for x in ssid_t])
         # return the result dict
         return data_dict
 
@@ -393,7 +410,7 @@ class GatewayApi(object):
         # we will only rediscover if we first discovered
         if self.ip_discovered:
             # log that we are attempting re-discovery
-            self.logger.info(f"Attempting to re-discover {self.gw_config.model}...")
+            self.logger.info(f'Attempting to re-discover {self.gw_config.model}...')
             # attempt to discover up to self.max_tries times
             for attempt in range(self.gw_config.max_tries):
                 # sleep before our attempt, but not if it's the first one
@@ -405,17 +422,19 @@ class GatewayApi(object):
                     device_list = self.discover()
                 except socket.error as e:
                     if DebugLogConfig.api:
-                        self.logger.debug(f"Failed attempt {attempt + 1} to detect any devices: {e} {type(e)}")
+                        self.logger.debug(f'Failed attempt {attempt + 1} to detect any devices: {e} {type(e)}')
                 else:
                     # did we find any devices
                     if len(device_list) > 0:
                         # we have at least one, log the fact as well as what we found
-                        gw1000_str = ', '.join([':'.join(['%s:%d' % (d['ip_address'], d['port'])]) for d in device_list])
+                        gw1000_str = ', '.join(
+                            [':'.join(['%s:%d' % (d['ip_address'], d['port'])]) for d in device_list]
+                        )
                         if len(device_list) == 1:
-                            stem = f"{device_list[0]['model']} was"
+                            stem = f'{device_list[0]["model"]} was'
                         else:
-                            stem = "Multiple devices were"
-                        self.logger.info(f"{stem} found at {gw1000_str}")
+                            stem = 'Multiple devices were'
+                        self.logger.info(f'{stem} found at {gw1000_str}')
                         # iterate over each candidate checking their MAC address against my mac property. This way we know we will be connecting to the device we were previously using.
                         for device in device_list:
                             # do the MACs match, if so we have our old device and we can exit the loop
@@ -427,15 +446,19 @@ class GatewayApi(object):
                             # we have exhausted the device list without a match so continue the outer loop if we have any attempts left
                             continue
                         # log the new IP address and port
-                        self.logger.info(f"{self.gw_config.model} at address {self.gw_config.ip_address}:{self.gw_config.port} will be used")
+                        self.logger.info(
+                            f'{self.gw_config.model} at address {self.gw_config.ip_address}:{self.gw_config.port} will be used'
+                        )
                         # return True indicating the re-discovery was successful
                         return True
                     else:
                         if DebugLogConfig.api:
-                            self.logger.debug(f"Failed attempt {attempt + 1} to detect any devices")
+                            self.logger.debug(f'Failed attempt {attempt + 1} to detect any devices')
             else:
                 # we exhausted our attempts at re-discovery so log it
-                self.logger.info(f"Failed to detect original {self.gw_config.model} after {self.gw_config.max_tries} attempts")
+                self.logger.info(
+                    f'Failed to detect original {self.gw_config.model} after {self.gw_config.max_tries} attempts'
+                )
         else:
             # an IP address was specified, so we cannot go searching, log it
             if DebugLogConfig.api:
@@ -566,8 +589,8 @@ class GatewayApi(object):
 
         # get the validated API response
         response = self._send_cmd_with_retries('CMD_READ_SSSS')
-        self.logger.debug(f"get_system_params: response={response}")
-        self.logger.debug(f"get_system_params: parsed response={self.parser.parse_read_ssss(response)}")
+        self.logger.debug(f'get_system_params: response={response}')
+        self.logger.debug(f'get_system_params: parsed response={self.parser.parse_read_ssss(response)}')
         # now return the parsed response
         return self.parser.parse_read_ssss(response)
 
@@ -644,7 +667,9 @@ class GatewayApi(object):
         # return the resulting parsed data
         return data_dict
 
-    def set_custom_params(self, custom_server_id, custom_password, custom_host, custom_port, custom_interval, custom_type, custom_enabled):
+    def set_custom_params(
+        self, custom_server_id, custom_password, custom_host, custom_port, custom_interval, custom_type, custom_enabled
+    ):
         """
         Set Gateway custom server parameters.
 
@@ -654,12 +679,22 @@ class GatewayApi(object):
         """
 
         payload = bytearray(
-            chr(len(custom_server_id)) + custom_server_id + chr(len(custom_password)) + custom_password + chr(
-                len(custom_host)) + custom_host + chr(int(int(custom_port) / 256)) + chr(
-                int(int(custom_port) % 256)) + chr(int(int(custom_interval) / 256)) + chr(
-                int(int(custom_interval) % 256)) + chr(int(custom_type)) + chr(int(custom_enabled)), 'latin-1')
+            chr(len(custom_server_id))
+            + custom_server_id
+            + chr(len(custom_password))
+            + custom_password
+            + chr(len(custom_host))
+            + custom_host
+            + chr(int(int(custom_port) / 256))
+            + chr(int(int(custom_port) % 256))
+            + chr(int(int(custom_interval) / 256))
+            + chr(int(int(custom_interval) % 256))
+            + chr(int(custom_type))
+            + chr(int(custom_enabled)),
+            'latin-1',
+        )
         if DebugLogConfig.api:
-            self.logger.debug(f"Customized Server: payload={payload}")
+            self.logger.debug(f'Customized Server: payload={payload}')
         return self._send_cmd_with_retries('CMD_WRITE_CUSTOMIZED', payload)
 
     def get_usr_path(self):
@@ -685,7 +720,9 @@ class GatewayApi(object):
         """
 
         if DebugLogConfig.api:
-            self.logger.debug(f"set_usr_path: set user path called with custom_ecowitt_path={custom_ecowitt_path} and custom_wu_path={custom_wu_path}")
+            self.logger.debug(
+                f'set_usr_path: set user path called with custom_ecowitt_path={custom_ecowitt_path} and custom_wu_path={custom_wu_path}'
+            )
 
         payload = bytearray()
         payload.extend(int_to_bytes(len(custom_ecowitt_path), 1))
@@ -693,7 +730,7 @@ class GatewayApi(object):
         payload.extend(int_to_bytes(len(custom_wu_path), 1))
         payload.extend(str.encode(custom_wu_path))
         if DebugLogConfig.api:
-            self.logger.debug(f"Customized Path: payload={payload}")
+            self.logger.debug(f'Customized Path: payload={payload}')
         return self._send_cmd_with_retries('CMD_WRITE_USR_PATH', payload)
 
     def get_mac_address(self):
@@ -732,12 +769,12 @@ class GatewayApi(object):
         """
 
         if DebugLogConfig.api:
-            self.logger.debug(f"Firmware update called for {self.gw_config.ip_address}:{self.gw_config.port}")
+            self.logger.debug(f'Firmware update called for {self.gw_config.ip_address}:{self.gw_config.port}')
         payload = bytearray()
         payload.extend(socket.inet_aton(self.gw_config.ip_address))
         payload.extend(int_to_bytes(self.gw_config.port, 2))
         if DebugLogConfig.api:
-            self.logger.debug(f"payload={payload}")
+            self.logger.debug(f'payload={payload}')
         return self._send_cmd_with_retries('CMD_WRITE_UPDATE', payload)
 
     def get_sensor_id(self):
@@ -873,7 +910,7 @@ class GatewayApi(object):
         calling set_reboot() should be prepared to handle this exception.
         """
         if DebugLogConfig.api:
-            self.logger.debug(f"set_reboot: Reboot called for {self.gw_config.ip_address}:{self.gw_config.port}")
+            self.logger.debug(f'set_reboot: Reboot called for {self.gw_config.ip_address}:{self.gw_config.port}')
         return self._send_cmd_with_retries('CMD_WRITE_REBOOT')
 
     def set_reset(self):
@@ -885,7 +922,7 @@ class GatewayApi(object):
         calling set_reboot() should be prepared to handle this exception.
         """
         if DebugLogConfig.api:
-            self.logger.debug(f"set_reboot: Reset called for {self.gw_config.ip_address}:{self.gw_config.port}")
+            self.logger.debug(f'set_reboot: Reset called for {self.gw_config.ip_address}:{self.gw_config.port}')
         return self._send_cmd_with_retries('CMD_WRITE_RESET')
 
     def read_rain(self) -> dict:
@@ -914,7 +951,7 @@ class GatewayApi(object):
         """
 
         if DebugLogConfig.api:
-            self.logger.debug(f"Send {cmd=} with {payload=}")
+            self.logger.debug(f'Send {cmd=} with {payload=}')
 
         packet = self._build_cmd_packet(cmd, payload)
         response = None
@@ -923,7 +960,9 @@ class GatewayApi(object):
                 response = self._send_cmd(packet)
             except socket.timeout as e:
                 if DebugLogConfig.api:
-                    self.logger.debug(f"Failed to obtain response to attempt {attempt + 1} to send command '{cmd}': {e}")
+                    self.logger.debug(
+                        f"Failed to obtain response to attempt {attempt + 1} to send command '{cmd}': {e}"
+                    )
             except Exception as e:
                 if DebugLogConfig.api:
                     self.logger.debug(f"Failed attempt {attempt + 1} to send command '{cmd}':{e!r}")
@@ -936,7 +975,9 @@ class GatewayApi(object):
                 except UnknownApiCommand:
                     raise
                 except Exception as e:
-                    self.logger.error(f"Unexpected exception occurred while checking response to attempt {attempt + 1} to send command '{cmd}':{e}")
+                    self.logger.error(
+                        f"Unexpected exception occurred while checking response to attempt {attempt + 1} to send command '{cmd}':{e}"
+                    )
                 else:
                     return response
 
@@ -1000,10 +1041,10 @@ class GatewayApi(object):
                     self.logger.debug(f"Received response '{bytes_to_hex(response)}'")
                 return response
             except socket.error as e:
-                self.logger.warning(f"Socket Error {e!r} occurred.")
+                self.logger.warning(f'Socket Error {e!r} occurred.')
                 raise
             except Exception as e:
-                self.logger.warning(f"Error {e!r} occurred.")
+                self.logger.warning(f'Error {e!r} occurred.')
                 raise
 
     def _check_response(self, response: bytes, cmd_code: bytes) -> None:
@@ -1040,11 +1081,21 @@ class GatewayApi(object):
                 # the command, possibly due to an old or outdated firmware version. Raise an UnknownApiCommand exception.
                 exp_int = byte_to_int(cmd_code)
                 resp_int = response[2]
-                _msg = "Unknown command code in API response. Expected '%s' (0x%s), received '%s' (0x%s)." % (exp_int, "{:02X}".format(exp_int), resp_int, "{:02X}".format(resp_int))
+                _msg = "Unknown command code in API response. Expected '%s' (0x%s), received '%s' (0x%s)." % (
+                    exp_int,
+                    '{:02X}'.format(exp_int),
+                    resp_int,
+                    '{:02X}'.format(resp_int),
+                )
                 raise UnknownApiCommand(_msg)
         else:
             # checksum check failed, raise an InvalidChecksum exception
-            _msg = "Invalid checksum in API response. Expected '%s' (0x%s), received '%s' (0x%s)." % (_calc_checksum, "{:02X}".format(_calc_checksum), resp_checksum, "{:02X}".format(resp_checksum))
+            _msg = "Invalid checksum in API response. Expected '%s' (0x%s), received '%s' (0x%s)." % (
+                _calc_checksum,
+                '{:02X}'.format(_calc_checksum),
+                resp_checksum,
+                '{:02X}'.format(resp_checksum),
+            )
             raise InvalidChecksum(_msg)
 
     @staticmethod
@@ -1091,12 +1142,12 @@ class ApiParser(object):
         b'\x07': ('decode_humid', 1, DataPoints.OUTHUMI[0]),
         b'\x08': ('decode_press', 2, DataPoints.ABSBARO[0]),
         b'\x09': ('decode_press', 2, DataPoints.RELBARO[0]),
-        b'\x0A': ('decode_dir', 2, DataPoints.WINDDIRECTION[0]),
-        b'\x0B': ('decode_speed', 2, DataPoints.WINDSPEED[0]),
-        b'\x0C': ('decode_speed', 2, DataPoints.GUSTSPEED[0]),
-        b'\x0D': ('decode_rain', 2, DataPoints.RAINEVENT[0]),
-        b'\x0E': ('decode_rainrate', 2, DataPoints.RAINRATE[0]),
-        b'\x0F': ('decode_gain_100', 2, DataPoints.RAINGAIN[0]),
+        b'\x0a': ('decode_dir', 2, DataPoints.WINDDIRECTION[0]),
+        b'\x0b': ('decode_speed', 2, DataPoints.WINDSPEED[0]),
+        b'\x0c': ('decode_speed', 2, DataPoints.GUSTSPEED[0]),
+        b'\x0d': ('decode_rain', 2, DataPoints.RAINEVENT[0]),
+        b'\x0e': ('decode_rainrate', 2, DataPoints.RAINRATE[0]),
+        b'\x0f': ('decode_gain_100', 2, DataPoints.RAINGAIN[0]),
         b'\x10': ('decode_rain', 2, DataPoints.RAINDAY[0]),
         b'\x11': ('decode_rain', 2, DataPoints.RAINWEEK[0]),
         b'\x12': ('decode_big_rain', 4, DataPoints.RAINMONTH[0]),
@@ -1107,12 +1158,12 @@ class ApiParser(object):
         b'\x17': ('decode_uvi', 1, DataPoints.UVI[0]),
         b'\x18': ('decode_datetime_as_dt', 6, DataPoints.TIME[0]),
         b'\x19': ('decode_speed', 2, DataPoints.DAYLWINDMAX[0]),
-        b'\x1A': ('decode_temp', 2, DataPoints.TEMP1[0]),
-        b'\x1B': ('decode_temp', 2, DataPoints.TEMP2[0]),
-        b'\x1C': ('decode_temp', 2, DataPoints.TEMP3[0]),
-        b'\x1D': ('decode_temp', 2, DataPoints.TEMP4[0]),
-        b'\x1E': ('decode_temp', 2, DataPoints.TEMP5[0]),
-        b'\x1F': ('decode_temp', 2, DataPoints.TEMP6[0]),
+        b'\x1a': ('decode_temp', 2, DataPoints.TEMP1[0]),
+        b'\x1b': ('decode_temp', 2, DataPoints.TEMP2[0]),
+        b'\x1c': ('decode_temp', 2, DataPoints.TEMP3[0]),
+        b'\x1d': ('decode_temp', 2, DataPoints.TEMP4[0]),
+        b'\x1e': ('decode_temp', 2, DataPoints.TEMP5[0]),
+        b'\x1f': ('decode_temp', 2, DataPoints.TEMP6[0]),
         b'\x20': ('decode_temp', 2, DataPoints.TEMP7[0]),
         b'\x21': ('decode_temp', 2, DataPoints.TEMP8[0]),
         b'\x22': ('decode_humid', 1, DataPoints.HUMI1[0]),
@@ -1123,12 +1174,12 @@ class ApiParser(object):
         b'\x27': ('decode_humid', 1, DataPoints.HUMI6[0]),
         b'\x28': ('decode_humid', 1, DataPoints.HUMI7[0]),
         b'\x29': ('decode_humid', 1, DataPoints.HUMI8[0]),
-        b'\x2A': ('decode_pm25', 2, DataPoints.PM251[0]),
-        b'\x2B': ('decode_temp', 2, DataPoints.SOILTEMP1[0]),
-        b'\x2C': ('decode_moist', 1, DataPoints.SOILMOISTURE1[0]),
-        b'\x2D': ('decode_temp', 2, DataPoints.SOILTEMP2[0]),
-        b'\x2E': ('decode_moist', 1, DataPoints.SOILMOISTURE2[0]),
-        b'\x2F': ('decode_temp', 2, DataPoints.SOILTEMP3[0]),
+        b'\x2a': ('decode_pm25', 2, DataPoints.PM251[0]),
+        b'\x2b': ('decode_temp', 2, DataPoints.SOILTEMP1[0]),
+        b'\x2c': ('decode_moist', 1, DataPoints.SOILMOISTURE1[0]),
+        b'\x2d': ('decode_temp', 2, DataPoints.SOILTEMP2[0]),
+        b'\x2e': ('decode_moist', 1, DataPoints.SOILMOISTURE2[0]),
+        b'\x2f': ('decode_temp', 2, DataPoints.SOILTEMP3[0]),
         b'\x30': ('decode_moist', 1, DataPoints.SOILMOISTURE3[0]),
         b'\x31': ('decode_temp', 2, DataPoints.SOILTEMP4[0]),
         b'\x32': ('decode_moist', 1, DataPoints.SOILMOISTURE4[0]),
@@ -1139,12 +1190,12 @@ class ApiParser(object):
         b'\x37': ('decode_temp', 2, DataPoints.SOILTEMP7[0]),
         b'\x38': ('decode_moist', 1, DataPoints.SOILMOISTURE7[0]),
         b'\x39': ('decode_temp', 2, DataPoints.SOILTEMP8[0]),
-        b'\x3A': ('decode_moist', 1, DataPoints.SOILMOISTURE8[0]),
-        b'\x3B': ('decode_temp', 2, DataPoints.SOILTEMP9[0]),
-        b'\x3C': ('decode_moist', 1, DataPoints.SOILMOISTURE9[0]),
-        b'\x3D': ('decode_temp', 2, DataPoints.SOILTEMP10[0]),
-        b'\x3E': ('decode_moist', 1, DataPoints.SOILMOISTURE10[0]),
-        b'\x3F': ('decode_temp', 2, DataPoints.SOILTEMP11[0]),
+        b'\x3a': ('decode_moist', 1, DataPoints.SOILMOISTURE8[0]),
+        b'\x3b': ('decode_temp', 2, DataPoints.SOILTEMP9[0]),
+        b'\x3c': ('decode_moist', 1, DataPoints.SOILMOISTURE9[0]),
+        b'\x3d': ('decode_temp', 2, DataPoints.SOILTEMP10[0]),
+        b'\x3e': ('decode_moist', 1, DataPoints.SOILMOISTURE10[0]),
+        b'\x3f': ('decode_temp', 2, DataPoints.SOILTEMP11[0]),
         b'\x40': ('decode_moist', 1, DataPoints.SOILMOISTURE11[0]),
         b'\x41': ('decode_temp', 2, DataPoints.SOILTEMP12[0]),
         b'\x42': ('decode_moist', 1, DataPoints.SOILMOISTURE12[0]),
@@ -1155,34 +1206,46 @@ class ApiParser(object):
         b'\x47': ('decode_temp', 2, DataPoints.SOILTEMP15[0]),
         b'\x48': ('decode_moist', 1, DataPoints.SOILMOISTURE15[0]),
         b'\x49': ('decode_temp', 2, DataPoints.SOILTEMP16[0]),
-        b'\x4A': ('decode_moist', 1, DataPoints.SOILMOISTURE16[0]),
-        b'\x4C': ('decode_batt', 16, DataPoints.LOWBATT[0]),
-        b'\x4D': ('decode_pm25', 2, DataPoints.PM25_24H_AVG1[0]),
-        b'\x4E': ('decode_pm25', 2, DataPoints.PM25_24H_AVG2[0]),
-        b'\x4F': ('decode_pm25', 2, DataPoints.PM25_24H_AVG3[0]),
+        b'\x4a': ('decode_moist', 1, DataPoints.SOILMOISTURE16[0]),
+        b'\x4c': ('decode_batt', 16, DataPoints.LOWBATT[0]),
+        b'\x4d': ('decode_pm25', 2, DataPoints.PM25_24H_AVG1[0]),
+        b'\x4e': ('decode_pm25', 2, DataPoints.PM25_24H_AVG2[0]),
+        b'\x4f': ('decode_pm25', 2, DataPoints.PM25_24H_AVG3[0]),
         b'\x50': ('decode_pm25', 2, DataPoints.PM25_24H_AVG4[0]),
         b'\x51': ('decode_pm25', 2, DataPoints.PM252[0]),
         b'\x52': ('decode_pm25', 2, DataPoints.PM253[0]),
         b'\x53': ('decode_pm25', 2, DataPoints.PM254[0]),
         b'\x58': ('decode_leak', 1, DataPoints.LEAK1[0]),
         b'\x59': ('decode_leak', 1, DataPoints.LEAK2[0]),
-        b'\x5A': ('decode_leak', 1, DataPoints.LEAK3[0]),
-        b'\x5B': ('decode_leak', 1, DataPoints.LEAK4[0]),
+        b'\x5a': ('decode_leak', 1, DataPoints.LEAK3[0]),
+        b'\x5b': ('decode_leak', 1, DataPoints.LEAK4[0]),
         b'\x60': ('decode_distance', 1, DataPoints.LIGHTNING_DIST[0]),
         b'\x61': ('decode_utc', 4, DataPoints.LIGHTNING_TIME[0]),
         b'\x62': ('decode_count', 4, DataPoints.LIGHTNING_COUNT[0]),
-        b'\x63': ('decode_wn34', 3, DataPoints.TF_USR1[0]),                   # WN34 battery data is not obtained from live data rather it is obtained from sensor ID data
+        b'\x63': (
+            'decode_wn34',
+            3,
+            DataPoints.TF_USR1[0],
+        ),  # WN34 battery data is not obtained from live data rather it is obtained from sensor ID data
         b'\x64': ('decode_wn34', 3, DataPoints.TF_USR2[0]),
         b'\x65': ('decode_wn34', 3, DataPoints.TF_USR3[0]),
         b'\x66': ('decode_wn34', 3, DataPoints.TF_USR4[0]),
         b'\x67': ('decode_wn34', 3, DataPoints.TF_USR5[0]),
         b'\x68': ('decode_wn34', 3, DataPoints.TF_USR6[0]),
         b'\x69': ('decode_wn34', 3, DataPoints.TF_USR7[0]),
-        b'\x6A': ('decode_wn34', 3, DataPoints.TF_USR8[0]),
-        b'\x6B': ('decode_wh46', 24, DataPoints.SENSOR_WH46[0]),             # WH46 battery data is not obtained from live data rather it is obtained from sensor ID data
-        b'\x6C': ('decode_memory', 4, DataPoints.HEAP[0]),
-        b'\x70': ('decode_wh45', 16, DataPoints.SENSOR_WH45[0]),             # WH45 battery data is not obtained from live data rather it is obtained from sensor ID data
-        b'\x71': (None, None, None),                                         # placeholder for unknown field 0x71
+        b'\x6a': ('decode_wn34', 3, DataPoints.TF_USR8[0]),
+        b'\x6b': (
+            'decode_wh46',
+            24,
+            DataPoints.SENSOR_WH46[0],
+        ),  # WH46 battery data is not obtained from live data rather it is obtained from sensor ID data
+        b'\x6c': ('decode_memory', 4, DataPoints.HEAP[0]),
+        b'\x70': (
+            'decode_wh45',
+            16,
+            DataPoints.SENSOR_WH45[0],
+        ),  # WH45 battery data is not obtained from live data rather it is obtained from sensor ID data
+        b'\x71': (None, None, None),  # placeholder for unknown field 0x71
         b'\x72': ('decode_wet', 1, DataPoints.LEAF_WETNESS1[0]),
         b'\x73': ('decode_wet', 1, DataPoints.LEAF_WETNESS2[0]),
         b'\x74': ('decode_wet', 1, DataPoints.LEAF_WETNESS3[0]),
@@ -1190,19 +1253,19 @@ class ApiParser(object):
         b'\x76': ('decode_wet', 1, DataPoints.LEAF_WETNESS5[0]),
         b'\x77': ('decode_wet', 1, DataPoints.LEAF_WETNESS6[0]),
         b'\x78': ('decode_wet', 1, DataPoints.LEAF_WETNESS7[0]),
-        b'\x79': ('decode_wet', 1, DataPoints.LEAF_WETNESS8[0])
+        b'\x79': ('decode_wet', 1, DataPoints.LEAF_WETNESS8[0]),
     }
 
     api_rain_data_struct = {
-        b'\x0D': ('decode_rain', 2, DataPoints.RAINEVENT[0]),
-        b'\x0E': ('decode_rainrate', 2, DataPoints.RAINRATE[0]),
-        b'\x0F': ('decode_gain_100', 2, DataPoints.RAINGAIN[0]),
+        b'\x0d': ('decode_rain', 2, DataPoints.RAINEVENT[0]),
+        b'\x0e': ('decode_rainrate', 2, DataPoints.RAINRATE[0]),
+        b'\x0f': ('decode_gain_100', 2, DataPoints.RAINGAIN[0]),
         b'\x10': ('decode_big_rain', 4, DataPoints.RAINDAY[0]),
         b'\x11': ('decode_big_rain', 4, DataPoints.RAINWEEK[0]),
         b'\x12': ('decode_big_rain', 4, DataPoints.RAINMONTH[0]),
         b'\x13': ('decode_big_rain', 4, DataPoints.RAINYEAR[0]),
-        b'\x7A': ('decode_int', 1, DataPoints.RAIN_PRIO[0]),
-        b'\x7B': ('decode_int', 1, DataPoints.RAD_COMP[0]),
+        b'\x7a': ('decode_int', 1, DataPoints.RAIN_PRIO[0]),
+        b'\x7b': ('decode_int', 1, DataPoints.RAD_COMP[0]),
         b'\x80': ('decode_rainrate', 2, DataPoints.PIEZO_RAINRATE[0]),
         b'\x81': ('decode_rain', 2, DataPoints.PIEZO_RAINEVENT[0]),
         b'\x82': ('decode_reserved', 2, DataPoints.PIEZO_RAINHOUR[0]),
@@ -1210,8 +1273,16 @@ class ApiParser(object):
         b'\x84': ('decode_big_rain', 4, DataPoints.PIEZO_RAINWEEK[0]),
         b'\x85': ('decode_big_rain', 4, DataPoints.PIEZO_RAINMONTH[0]),
         b'\x86': ('decode_big_rain', 4, DataPoints.PIEZO_RAINYEAR[0]),
-        b'\x87': ('decode_rain_gain', 20, DataPoints.PIEZO_RAINGAIN[0]),               # field 0x87 hold device parameter data that is not included in the loop packets, hence the device field is not used (None).
-        b'\x88': ('decode_rain_reset', 3, DataPoints.RAIN_RST_TIME[0])                 # field 0x88 hold device parameter data that is not included in the loop packets, hence the device field is not used (None).
+        b'\x87': (
+            'decode_rain_gain',
+            20,
+            DataPoints.PIEZO_RAINGAIN[0],
+        ),  # field 0x87 hold device parameter data that is not included in the loop packets, hence the device field is not used (None).
+        b'\x88': (
+            'decode_rain_reset',
+            3,
+            DataPoints.RAIN_RST_TIME[0],
+        ),  # field 0x88 hold device parameter data that is not included in the loop packets, hence the device field is not used (None).
     }
 
     # tuple of field codes for device rain related fields in the live data so we can isolate these fields
@@ -1224,7 +1295,7 @@ class ApiParser(object):
         # get instance
         self._plugin_instance = plugin_instance
         self.logger = self._plugin_instance.logger
-        self.logger.debug(f"ApiParser object created")
+        self.logger.debug('ApiParser object created')
         # get interface config
         self.gw_config = self._plugin_instance.gw_config
 
@@ -1254,11 +1325,11 @@ class ApiParser(object):
             while index < len(payload) - 1:
                 # obtain the decode function, field size and field name for the current field
                 try:
-                    _decode_fn_str, _field_size, _field = structure[payload[index:index + 1]]
+                    _decode_fn_str, _field_size, _field = structure[payload[index : index + 1]]
                     if DebugLogConfig.api:
-                        self.logger.debug(f"Decode id={payload[index:index + 1]} with {_field=} and {_field_size=}")
+                        self.logger.debug(f'Decode id={payload[index : index + 1]} with {_field=} and {_field_size=}')
                 except KeyError:
-                    _msg = f"Unknown field address '{bytes_to_hex(payload[index:index + 1])}' detected. Remaining data '{bytes_to_hex(payload[index + 1:])}' ignored."
+                    _msg = f"Unknown field address '{bytes_to_hex(payload[index : index + 1])}' detected. Remaining data '{bytes_to_hex(payload[index + 1 :])}' ignored."
                     if self.log_unknown_fields:
                         self.logger.info(_msg)
                     else:
@@ -1266,7 +1337,9 @@ class ApiParser(object):
                             self.logger.debug(_msg)
                     break
                 else:
-                    _field_data = getattr(self, _decode_fn_str)(payload[index + 1:index + 1 + _field_size], _field, _field_size)
+                    _field_data = getattr(self, _decode_fn_str)(
+                        payload[index + 1 : index + 1 + _field_size], _field, _field_size
+                    )
                     if _field_data is not None:
                         data.update(_field_data)
                     else:
@@ -1299,11 +1372,11 @@ class ApiParser(object):
         """
 
         # obtain the payload size, it's a big endian short (two byte) integer
-        payload_size = struct.unpack(">H", response[3:5])[0]
+        payload_size = struct.unpack('>H', response[3:5])[0]
         # obtain the payload
-        payload = response[5:5 + payload_size - 4]
+        payload = response[5 : 5 + payload_size - 4]
         # this is addressed data, so we can call parse_addressed_data() and return the result
-        return self.parse_addressed_data(payload,  self.api_data_struct)
+        return self.parse_addressed_data(payload, self.api_data_struct)
 
     def parse_read_rain(self, response):
         """Parse data from a CMD_READ_RAIN API response.
@@ -1328,9 +1401,9 @@ class ApiParser(object):
         """
 
         # obtain the payload size, it's a big endian short (two byte) integer
-        payload_size = struct.unpack(">H", response[3:5])[0]
+        payload_size = struct.unpack('>H', response[3:5])[0]
         # obtain the payload
-        payload = response[5:5 + payload_size - 4]
+        payload = response[5 : 5 + payload_size - 4]
         # this is addressed data, so we can call parse_addressed_data() and return the result
         return self.parse_addressed_data(payload, self.api_rain_data_struct)
 
@@ -1353,7 +1426,7 @@ class ApiParser(object):
         # determine the size of the rain data
         size = response[3]
         # extract the actual data
-        data = response[4:4 + size - 3]
+        data = response[4 : 4 + size - 3]
         # initialise a dict to hold our parsed data
         data_dict = dict()
         data_dict[DataPoints.RAINRATE[0]] = self.decode_big_rain(data[0:4])
@@ -1388,7 +1461,7 @@ class ApiParser(object):
         # determine the size of the mulch offset data
         size = response[3]
         # extract the actual data
-        data = response[4:4 + size - 3]
+        data = response[4 : 4 + size - 3]
         # initialise a counter
         index = 0
         # initialise a dict to hold our parsed data
@@ -1401,13 +1474,13 @@ class ApiParser(object):
                 channel = data[index]
             offset_dict[channel] = {}
             try:
-                offset_dict[channel][MasterKeys.HUMID] = struct.unpack("b", data[index + 1])[0]
+                offset_dict[channel][MasterKeys.HUMID] = struct.unpack('b', data[index + 1])[0]
             except TypeError:
-                offset_dict[channel][MasterKeys.HUMID] = struct.unpack("b", int_to_bytes(data[index + 1]))[0]
+                offset_dict[channel][MasterKeys.HUMID] = struct.unpack('b', int_to_bytes(data[index + 1]))[0]
             try:
-                offset_dict[channel][MasterKeys.TEMP] = struct.unpack("b", data[index + 2])[0] / 10.0
+                offset_dict[channel][MasterKeys.TEMP] = struct.unpack('b', data[index + 2])[0] / 10.0
             except TypeError:
-                offset_dict[channel][MasterKeys.TEMP] = struct.unpack("b", int_to_bytes(data[index + 2]))[0] / 10.0
+                offset_dict[channel][MasterKeys.TEMP] = struct.unpack('b', int_to_bytes(data[index + 2]))[0] / 10.0
             index += 3
         return offset_dict
 
@@ -1432,9 +1505,9 @@ class ApiParser(object):
         """
 
         # obtain the payload size, it's a big endian short (two byte) integer
-        size = struct.unpack(">H", response[3:5])[0]
+        size = struct.unpack('>H', response[3:5])[0]
         # extract the actual data
-        data = response[5:5 + size - 4]
+        data = response[5 : 5 + size - 4]
         # initialise a counter
         index = 0
         # initialise a dict to hold our parsed data
@@ -1446,9 +1519,9 @@ class ApiParser(object):
             except TypeError:
                 channel = data[index]
             try:
-                offset_dict[channel] = struct.unpack(">h", data[index + 1:index + 3])[0] / 10.0
+                offset_dict[channel] = struct.unpack('>h', data[index + 1 : index + 3])[0] / 10.0
             except TypeError:
-                offset_dict[channel] = struct.unpack(">h", int_to_bytes(data[index + 1:index + 3]))[0] / 10.0
+                offset_dict[channel] = struct.unpack('>h', int_to_bytes(data[index + 1 : index + 3]))[0] / 10.0
 
             index += 3
         return offset_dict
@@ -1473,7 +1546,7 @@ class ApiParser(object):
         # determine the size of the PM2.5 offset data
         size = response[3]
         # extract the actual data
-        data = response[4:4 + size - 3]
+        data = response[4 : 4 + size - 3]
         # initialise a counter
         index = 0
         # initialise a dict to hold our parsed data
@@ -1484,7 +1557,7 @@ class ApiParser(object):
                 channel = byte_to_int(data[index])
             except TypeError:
                 channel = data[index]
-            offset_dict[channel] = struct.unpack(">h", data[index + 1:index + 3])[0] / 10.0
+            offset_dict[channel] = struct.unpack('>h', data[index + 1 : index + 3])[0] / 10.0
             index += 3
         return offset_dict
 
@@ -1506,16 +1579,16 @@ class ApiParser(object):
         # determine the size of the WH45 offset data
         size = response[3]
         # extract the actual data
-        data = response[4:4 + size - 3]
+        data = response[4 : 4 + size - 3]
         # initialise a dict to hold our parsed data
         offset_dict = dict()
         # and decode/store the offset data
         # bytes 0 and 1 hold the CO2 offset
-        offset_dict[MasterKeys.CO2] = struct.unpack(">h", data[0:2])[0]
+        offset_dict[MasterKeys.CO2] = struct.unpack('>h', data[0:2])[0]
         # bytes 2 and 3 hold the PM2.5 offset
-        offset_dict[MasterKeys.PM25] = struct.unpack(">h", data[2:4])[0] / 10.0
+        offset_dict[MasterKeys.PM25] = struct.unpack('>h', data[2:4])[0] / 10.0
         # bytes 4 and 5 hold the PM10 offset
-        offset_dict[MasterKeys.PM10] = struct.unpack(">h", data[4:6])[0] / 10.0
+        offset_dict[MasterKeys.PM10] = struct.unpack('>h', data[4:6])[0] / 10.0
         return offset_dict
 
     @staticmethod
@@ -1539,14 +1612,14 @@ class ApiParser(object):
         # determine the size of the calibration data
         size = response[3]
         # extract the actual data
-        data = response[4:4 + size - 3]
+        data = response[4 : 4 + size - 3]
         # initialise a dict to hold our parsed data
         gain_dict = dict()
         # and decode/store the calibration data; bytes 0 and 1 are reserved (lux to solar radiation conversion gain (126.7))
-        gain_dict[MasterKeys.UV] = struct.unpack(">H", data[2:4])[0] / 100.0
-        gain_dict[MasterKeys.SOLARRADIATION] = struct.unpack(">H", data[4:6])[0] / 100.0
-        gain_dict[MasterKeys.WIND] = struct.unpack(">H", data[6:8])[0] / 100.0
-        gain_dict[MasterKeys.RAIN] = struct.unpack(">H", data[8:10])[0] / 100.0
+        gain_dict[MasterKeys.UV] = struct.unpack('>H', data[2:4])[0] / 100.0
+        gain_dict[MasterKeys.SOLARRADIATION] = struct.unpack('>H', data[4:6])[0] / 100.0
+        gain_dict[MasterKeys.WIND] = struct.unpack('>H', data[6:8])[0] / 100.0
+        gain_dict[MasterKeys.RAIN] = struct.unpack('>H', data[8:10])[0] / 100.0
         # return the parsed response
         return gain_dict
 
@@ -1572,23 +1645,23 @@ class ApiParser(object):
         # determine the size of the calibration data
         size = response[3]
         # extract the actual data
-        data = response[4:4 + size - 3]
+        data = response[4 : 4 + size - 3]
         # initialise a dict to hold our parsed data
         cal_dict = dict()
         # and decode/store the offset calibration data
-        cal_dict[DataPoints.INTEMP[0]] = struct.unpack(">h", data[0:2])[0] / 10.0
+        cal_dict[DataPoints.INTEMP[0]] = struct.unpack('>h', data[0:2])[0] / 10.0
         try:
-            cal_dict[DataPoints.INHUMI[0]] = struct.unpack("b", data[2])[0]
+            cal_dict[DataPoints.INHUMI[0]] = struct.unpack('b', data[2])[0]
         except TypeError:
-            cal_dict[DataPoints.INHUMI[0]] = struct.unpack("b", int_to_bytes(data[2]))[0]
-        cal_dict[DataPoints.ABSBARO[0]] = struct.unpack(">l", data[3:7])[0] / 10.0
-        cal_dict[DataPoints.RELBARO[0]] = struct.unpack(">l", data[7:11])[0] / 10.0
-        cal_dict[DataPoints.OUTTEMP[0]] = struct.unpack(">h", data[11:13])[0] / 10.0
+            cal_dict[DataPoints.INHUMI[0]] = struct.unpack('b', int_to_bytes(data[2]))[0]
+        cal_dict[DataPoints.ABSBARO[0]] = struct.unpack('>l', data[3:7])[0] / 10.0
+        cal_dict[DataPoints.RELBARO[0]] = struct.unpack('>l', data[7:11])[0] / 10.0
+        cal_dict[DataPoints.OUTTEMP[0]] = struct.unpack('>h', data[11:13])[0] / 10.0
         try:
-            cal_dict[DataPoints.OUTHUMI[0]] = struct.unpack("b", data[13])[0]
+            cal_dict[DataPoints.OUTHUMI[0]] = struct.unpack('b', data[13])[0]
         except TypeError:
-            cal_dict[DataPoints.OUTHUMI[0]] = struct.unpack("b", int_to_bytes(data[13]))[0]
-        cal_dict[DataPoints.WINDDIRECTION[0]] = struct.unpack(">h", data[14:16])[0]
+            cal_dict[DataPoints.OUTHUMI[0]] = struct.unpack('b', int_to_bytes(data[13]))[0]
+        cal_dict[DataPoints.WINDDIRECTION[0]] = struct.unpack('>h', data[14:16])[0]
         return cal_dict
 
     @staticmethod
@@ -1619,7 +1692,7 @@ class ApiParser(object):
         # determine the size of the calibration data
         size = response[3]
         # extract the actual data
-        data = response[4:4 + size - 3]
+        data = response[4 : 4 + size - 3]
         # initialise a dict to hold our final data
         cal_dict = {}
         # initialise a counter
@@ -1636,7 +1709,7 @@ class ApiParser(object):
             except TypeError:
                 humidity = data[index + 1]
             cal_dict[channel]['humidity'] = humidity
-            cal_dict[channel]['ad'] = struct.unpack(">h", data[index + 2:index + 4])[0]
+            cal_dict[channel]['ad'] = struct.unpack('>h', data[index + 2 : index + 4])[0]
             try:
                 ad_select = byte_to_int(data[index + 4])
             except TypeError:
@@ -1648,7 +1721,7 @@ class ApiParser(object):
             except TypeError:
                 min_ad = data[index + 5]
             cal_dict[channel]['adj_min'] = min_ad
-            cal_dict[channel]['adj_max'] = struct.unpack(">h", data[index + 6:index + 8])[0]
+            cal_dict[channel]['adj_max'] = struct.unpack('>h', data[index + 6 : index + 8])[0]
             index += 8
         # return the parsed response
         return cal_dict
@@ -1675,9 +1748,9 @@ class ApiParser(object):
         # determine the size of the system parameters data
         size = response[3]
         # extract the actual system parameters data
-        data = response[4:4 + size - 3]
+        data = response[4 : 4 + size - 3]
 
-        self.logger.debug(f"parse_read_ssss {data=}")
+        self.logger.debug(f'parse_read_ssss {data=}')
         # initialise a dict to hold our final data
         data_dict = dict()
         data_dict['frequency'] = FREQUENCIES[data[0]]
@@ -1707,7 +1780,7 @@ class ApiParser(object):
         # determine the size of the system parameters data
         size = response[3]
         # extract the actual system parameters data
-        data = response[4:4 + size - 3]
+        data = response[4 : 4 + size - 3]
         # initialise a dict to hold our final data
         data_dict = dict()
         data_dict['interval'] = data[0]
@@ -1741,14 +1814,14 @@ class ApiParser(object):
         # determine the size of the system parameters data
         size = response[3]
         # extract the actual system parameters data
-        data = response[4:4 + size - 3]
+        data = response[4 : 4 + size - 3]
         # initialise a dict to hold our final data
         data_dict = dict()
         # obtain the required data from the response decoding any bytestrings
         id_size = data[0]
-        data_dict['id'] = data[1:1 + id_size].decode()
+        data_dict['id'] = data[1 : 1 + id_size].decode()
         password_size = data[1 + id_size]
-        data_dict['password'] = data[2 + id_size:2 + id_size + password_size].decode()
+        data_dict['password'] = data[2 + id_size : 2 + id_size + password_size].decode()
         # return the parsed response
         return data_dict
 
@@ -1784,16 +1857,16 @@ class ApiParser(object):
         # determine the size of the system parameters data
         size = response[3]
         # extract the actual system parameters data
-        data = response[4:4 + size - 3]
+        data = response[4 : 4 + size - 3]
         # initialise a dict to hold our final data
         data_dict = dict()
         # obtain the required data from the response decoding any bytestrings
         id_size = data[0]
-        data_dict['id'] = data[1:1 + id_size].decode()
+        data_dict['id'] = data[1 : 1 + id_size].decode()
         pw_size = data[1 + id_size]
-        data_dict['password'] = data[2 + id_size:2 + id_size + pw_size].decode()
+        data_dict['password'] = data[2 + id_size : 2 + id_size + pw_size].decode()
         stn_num_size = data[2 + id_size + pw_size]
-        data_dict['station_num'] = data[3 + id_size + pw_size:3 + id_size + pw_size + stn_num_size].decode()
+        data_dict['station_num'] = data[3 + id_size + pw_size : 3 + id_size + pw_size + stn_num_size].decode()
         # return the parsed response
         return data_dict
 
@@ -1825,14 +1898,14 @@ class ApiParser(object):
         # determine the size of the system parameters data
         size = response[3]
         # extract the actual system parameters data
-        data = response[4:4 + size - 3]
+        data = response[4 : 4 + size - 3]
         # initialise a dict to hold our final data
         data_dict = dict()
         # obtain the required data from the response decoding any bytestrings
         id_size = data[0]
-        data_dict['id'] = data[1:1 + id_size].decode()
+        data_dict['id'] = data[1 : 1 + id_size].decode()
         key_size = data[1 + id_size]
-        data_dict['key'] = data[2 + id_size:2 + id_size + key_size].decode()
+        data_dict['key'] = data[2 + id_size : 2 + id_size + key_size].decode()
         # return the parsed response
         return data_dict
 
@@ -1872,26 +1945,26 @@ class ApiParser(object):
         # determine the size of the system parameters data
         size = response[3]
         # extract the actual system parameters data
-        data = response[4:4 + size - 3]
+        data = response[4 : 4 + size - 3]
         # initialise a dict to hold our final data
         data_dict = dict()
         # obtain the required data from the response decoding any bytestrings
         index = 0
         id_size = data[index]
         index += 1
-        data_dict['id'] = data[index:index + id_size].decode()
+        data_dict['id'] = data[index : index + id_size].decode()
         index += id_size
         password_size = data[index]
         index += 1
-        data_dict['password'] = data[index:index + password_size].decode()
+        data_dict['password'] = data[index : index + password_size].decode()
         index += password_size
         server_size = data[index]
         index += 1
-        data_dict['server'] = data[index:index + server_size].decode()
+        data_dict['server'] = data[index : index + server_size].decode()
         index += server_size
-        data_dict['port'] = struct.unpack(">H", data[index:index + 2])[0]
+        data_dict['port'] = struct.unpack('>H', data[index : index + 2])[0]
         index += 2
-        data_dict['interval'] = struct.unpack(">h", data[index:index + 2])[0]
+        data_dict['interval'] = struct.unpack('>h', data[index : index + 2])[0]
         index += 2
         data_dict['type'] = data[index]
         index += 1
@@ -1925,17 +1998,17 @@ class ApiParser(object):
         # determine the size of the user path data
         size = response[3]
         # extract the actual system parameters data
-        data = response[4:4 + size - 3]
+        data = response[4 : 4 + size - 3]
         # initialise a dict to hold our final data
         data_dict = dict()
         index = 0
         ecowitt_size = data[index]
         index += 1
-        data_dict['ecowitt_path'] = data[index:index + ecowitt_size].decode()
+        data_dict['ecowitt_path'] = data[index : index + ecowitt_size].decode()
         index += ecowitt_size
         wu_size = data[index]
         index += 1
-        data_dict['wu_path'] = data[index:index + wu_size].decode()
+        data_dict['wu_path'] = data[index : index + wu_size].decode()
         # return the parsed response
         return data_dict
 
@@ -1955,7 +2028,7 @@ class ApiParser(object):
         """
 
         # return the parsed response, in this case we simply return the bytes as a semicolon separated hex string
-        return bytes_to_hex(response[4:10], separator=":")
+        return bytes_to_hex(response[4:10], separator=':')
 
     @staticmethod
     def parse_read_firmware_version(response):
@@ -1978,14 +2051,14 @@ class ApiParser(object):
         """
 
         # create a format string so the firmware string can be unpacked into its bytes
-        firmware_format = "B" * len(response)
+        firmware_format = 'B' * len(response)
         # unpack the firmware response bytestring, we now have a tuple of integers representing each of the bytes
         firmware_t = struct.unpack(firmware_format, response)
         # get the length of the firmware string, it is in byte 4
         str_length = firmware_t[4]
         # the firmware string starts at byte 5 and is str_length bytes long, convert the sequence of bytes to unicode characters and assemble as a
         # string and return the result
-        return ''.join([chr(x) for x in firmware_t[5:5 + str_length]])
+        return ''.join([chr(x) for x in firmware_t[5 : 5 + str_length]])
 
     @staticmethod
     def decode_reserved(data, field='reserved'):
@@ -2006,7 +2079,7 @@ class ApiParser(object):
         """
 
         if len(data) == field_size:
-            value = struct.unpack(">h", data)[0] / 10.0
+            value = struct.unpack('>h', data)[0] / 10.0
         else:
             value = None
         if field is not None:
@@ -2023,7 +2096,7 @@ class ApiParser(object):
         """
 
         if len(data) == field_size:
-            value = struct.unpack("B", data)[0]
+            value = struct.unpack('B', data)[0]
         else:
             value = None
         if field is not None:
@@ -2035,8 +2108,8 @@ class ApiParser(object):
         """Decode UV radiation, transmitted in tenths of W/m²"""
 
         if len(data) == field_size:
-            value = struct.unpack(">H", data)[0] / 10.0
-            self.logger.debug(f"decode_uv: {data=}, {value=}")
+            value = struct.unpack('>H', data)[0] / 10.0
+            self.logger.debug(f'decode_uv: {data=}, {value=}')
         else:
             value = None
         if field is not None:
@@ -2047,8 +2120,8 @@ class ApiParser(object):
     def decode_solarradiation(self, data, field=None, field_size: int = 4):
 
         if len(data) == field_size:
-            value = struct.unpack(">H", data)[0]
-            self.logger.debug(f"decode_solarradiation: {data=}, {value=}")
+            value = struct.unpack('>H', data)[0]
+            self.logger.debug(f'decode_solarradiation: {data=}, {value=}')
         else:
             value = None
         if field is not None:
@@ -2068,9 +2141,9 @@ class ApiParser(object):
         """
 
         if len(data) == field_size:
-            value = struct.unpack(">H", data)[0] / 10.0
+            value = struct.unpack('>H', data)[0] / 10.0
         elif len(data) > field_size:
-            value = struct.unpack(">H", data[-2:])[0] / 10.0
+            value = struct.unpack('>H', data[-2:])[0] / 10.0
         else:
             value = None
         if field is not None:
@@ -2087,7 +2160,7 @@ class ApiParser(object):
         """
 
         if len(data) == field_size:
-            value = struct.unpack(">H", data)[0]
+            value = struct.unpack('>H', data)[0]
         else:
             value = None
         if field is not None:
@@ -2104,7 +2177,7 @@ class ApiParser(object):
         """
 
         if len(data) == field_size:
-            value = struct.unpack(">L", data)[0] / 10.0
+            value = struct.unpack('>L', data)[0] / 10.0
         else:
             value = None
         if field is not None:
@@ -2121,7 +2194,7 @@ class ApiParser(object):
         """
 
         if len(data) == field_size:
-            value = struct.unpack("BBBBBB", data)[0]
+            value = struct.unpack('BBBBBB', data)[0]
         else:
             value = None
 
@@ -2157,7 +2230,7 @@ class ApiParser(object):
         """
 
         if len(data) == field_size:
-            value = struct.unpack("B", data)[0]
+            value = struct.unpack('B', data)[0]
             value = value if value <= 40 else None
         else:
             value = None
@@ -2184,7 +2257,7 @@ class ApiParser(object):
         """
 
         if len(data) == field_size:
-            value = struct.unpack(">L", data)[0]
+            value = struct.unpack('>L', data)[0]
             # when processing the last lightning strike time if the value is 0xFFFFFFFF it means we have never seen a strike so return None
             value = value if value != 0xFFFFFFFF else None
         else:
@@ -2204,7 +2277,7 @@ class ApiParser(object):
         """
 
         if len(data) == field_size:
-            value = struct.unpack(">L", data)[0]
+            value = struct.unpack('>L', data)[0]
         else:
             value = None
         if field is not None:
@@ -2220,7 +2293,7 @@ class ApiParser(object):
         """
 
         if len(data) == field_size:
-            value = struct.unpack(">H", data)[0] / 100.0
+            value = struct.unpack('>H', data)[0] / 100.0
         else:
             value = None
         if field is not None:
@@ -2374,13 +2447,13 @@ class ApiParser(object):
 
         results = dict()
         if fields is None:
-            field = f"{MasterKeys.PIEZO}{MasterKeys.RAIN_GAIN}"
+            field = f'{MasterKeys.PIEZO}{MasterKeys.RAIN_GAIN}'
             for gain in range(10):
-                results[f"{field}{gain}"] = self.decode_gain_100(data[gain * 2:gain * 2 + 2])
+                results[f'{field}{gain}'] = self.decode_gain_100(data[gain * 2 : gain * 2 + 2])
         else:
             gain = 0
             for field in fields:
-                results[field] = self.decode_gain_100(data[gain * 2:gain * 2 + 2])
+                results[field] = self.decode_gain_100(data[gain * 2 : gain * 2 + 2])
                 gain += 1
         return results
 
@@ -2411,9 +2484,9 @@ class ApiParser(object):
             field2 = fields[1]
             field3 = fields[2]
 
-        value1 = struct.unpack("B", data[0:1])[0]
-        value2 = struct.unpack("B", data[1:2])[0]
-        value3 = struct.unpack("B", data[2:3])[0]
+        value1 = struct.unpack('B', data[0:1])[0]
+        value2 = struct.unpack('B', data[1:2])[0]
+        value3 = struct.unpack('B', data[2:3])[0]
 
         results[field1] = to_int(value1)
         results[field2] = ['Sunday', 'Monday'][to_int(value2)]

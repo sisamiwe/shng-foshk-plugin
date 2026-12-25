@@ -34,10 +34,24 @@ from math import sin, cos, pi, radians, degrees, atan2
 
 import lib.env as env
 
-from .config import *
-from .datapoints import *
-from .utility import *
-from .meteocalcs import *
+import time
+from datetime import datetime
+from typing import Union
+from .config import DebugLogConfig, WarningLevels
+from .datapoints import DataPoints, MasterKeys
+from .meteocalcs import (
+    S2B,
+    get_abs_hum,
+    get_cloud_ceiling,
+    get_dew_point,
+    get_feels_like_temperature,
+    get_frost_point,
+    get_heat_index,
+    get_weather_forecast,
+    get_weather_now,
+    get_windchill_index,
+    solar_rad_to_brightness,
+)
 
 
 class GatewayDevice(object):
@@ -53,17 +67,19 @@ class GatewayDevice(object):
         # get instance and init logger
         self._plugin_instance = plugin_instance
         self.logger = self._plugin_instance.logger
-        self.logger.debug("Init Gateway Object")
+        self.logger.debug('Init Gateway Object')
 
         # get interface config
         self.gw_config = self._plugin_instance.gw_config
 
         # define data structures
-        self.pickle_data_validity_time = 600                                                         # seconds after which the data saved in pickle are not valid anymore
-        self.wind_avg10m = deque(maxlen=(int(10 * 60 / self.gw_config.api_data_cycle)))              # deque to hold 10 minutes of wind speed, wind direction and windgust
-        self.pressure_3h = self._init_pressure_3h()                                                  # deque to hold air pressure date
-        self.pressure_last = self._init_pressure_last()                                              # dict to hold last air_pressure_values
-        self.sun_time = self._init_sun_time_dict()                                                   # dict to hold sun time data
+        self.pickle_data_validity_time = 600  # seconds after which the data saved in pickle are not valid anymore
+        self.wind_avg10m = deque(
+            maxlen=(int(10 * 60 / self.gw_config.api_data_cycle))
+        )  # deque to hold 10 minutes of wind speed, wind direction and windgust
+        self.pressure_3h = self._init_pressure_3h()  # deque to hold air pressure date
+        self.pressure_last = self._init_pressure_last()  # dict to hold last air_pressure_values
+        self.sun_time = self._init_sun_time_dict()  # dict to hold sun time data
 
         # all found sensors since beginning of plugin
         self.sensors_all = []
@@ -74,8 +90,8 @@ class GatewayDevice(object):
         # initialise last lightning count, last rain, etc properties
         self.sensor_warning = None
         self.battery_warning = None
-        self.last_lightning = {}                                                                     # last total per data source
-        self.thunderstorm_last_strike = None                                                         # time of the last strike nearby
+        self.last_lightning = {}  # last total per data source
+        self.thunderstorm_last_strike = None  # time of the last strike nearby
         self.thunderstorm_warning = False
         self.last_rain = None
         self.piezo_last_rain = None
@@ -103,7 +119,7 @@ class GatewayDevice(object):
 
         stop_time = raw_data.get('stop_time')
         if expires and stop_time and (int(time.time()) - stop_time) > self.pickle_data_validity_time:
-            self.logger.info(f"Saved data from {filename} are expired. Start from scratch.")
+            self.logger.info(f'Saved data from {filename} are expired. Start from scratch.')
             return None, stop_time
 
         return raw_data.get('data'), stop_time
@@ -115,7 +131,7 @@ class GatewayDevice(object):
         if data and isinstance(data, deque):
             return data
 
-        self.logger.info("Unable to load pressure data from pickle. Start with empty deque.")
+        self.logger.info('Unable to load pressure data from pickle. Start with empty deque.')
         return deque(maxlen=(int(3 * 3600 / self.gw_config.api_data_cycle + 5)))
 
     def _init_pressure_last(self):
@@ -125,7 +141,7 @@ class GatewayDevice(object):
         if data and isinstance(data, dict) and 'diff' in data and 'trend' in data:
             return data
 
-        self.logger.info("Unable to load last pressure data from pickle. Start with empty dict.")
+        self.logger.info('Unable to load last pressure data from pickle. Start with empty dict.')
         return {'diff': {}, 'trend': {}}
 
     def _init_sun_time_dict(self):
@@ -137,7 +153,7 @@ class GatewayDevice(object):
                 self._reset_outdated_sun_time(data, stop_time)
             return data
 
-        self.logger.info("Unable to load sun_time data from pickle. Start with empty dict.")
+        self.logger.info('Unable to load sun_time data from pickle. Start with empty dict.')
         sun_times = {name: (period, 0) for name, period in self._current_sun_periods().items()}
         sun_times['last'] = (int(time.time()), 0)
         return sun_times
@@ -146,11 +162,13 @@ class GatewayDevice(object):
         """Return the running hour, day, week, month and year used to sum up sun duration"""
 
         shtime = self._plugin_instance.shtime
-        return {'hour': shtime.now().hour,
-                'day': shtime.current_day(offset=0),
-                'week': shtime.calendar_week(offset=0),
-                'month': shtime.current_month(offset=0),
-                'year': shtime.current_year(offset=0)}
+        return {
+            'hour': shtime.now().hour,
+            'day': shtime.current_day(offset=0),
+            'week': shtime.calendar_week(offset=0),
+            'month': shtime.current_month(offset=0),
+            'year': shtime.current_year(offset=0),
+        }
 
     @staticmethod
     def _reset_outdated_sun_time(sun_time: dict, stop_time: int) -> None:
@@ -164,11 +182,13 @@ class GatewayDevice(object):
         now = int(time.time())
         stopped = datetime.fromtimestamp(stop_time)
         current = datetime.fromtimestamp(now)
-        periods = {'hour': lambda t: (t.date(), t.hour),
-                   'day': lambda t: t.date(),
-                   'week': lambda t: t.isocalendar()[:2],
-                   'month': lambda t: (t.year, t.month),
-                   'year': lambda t: t.year}
+        periods = {
+            'hour': lambda t: (t.date(), t.hour),
+            'day': lambda t: t.date(),
+            'week': lambda t: t.isocalendar()[:2],
+            'month': lambda t: (t.year, t.month),
+            'year': lambda t: t.year,
+        }
 
         for name, period in periods.items():
             if period(stopped) != period(current):
@@ -180,8 +200,12 @@ class GatewayDevice(object):
     def save_all_relevant_data(self):
 
         stop_time = int(time.time())
-        self._plugin_instance.save_pickle(self.PICKLE_FILENAME_AIRPRESSURE_3H, {'data': self.pressure_3h, 'stop_time': stop_time})
-        self._plugin_instance.save_pickle(self.PICKLE_FILENAME_AIRPRESSURE_LAST, {'data': self.pressure_last, 'stop_time': stop_time})
+        self._plugin_instance.save_pickle(
+            self.PICKLE_FILENAME_AIRPRESSURE_3H, {'data': self.pressure_3h, 'stop_time': stop_time}
+        )
+        self._plugin_instance.save_pickle(
+            self.PICKLE_FILENAME_AIRPRESSURE_LAST, {'data': self.pressure_last, 'stop_time': stop_time}
+        )
         self._plugin_instance.save_pickle(self.PICKLE_FILENAME_SUNTIME, {'data': self.sun_time, 'stop_time': stop_time})
 
     def add_temp_data(self, data: dict) -> None:
@@ -192,7 +216,6 @@ class GatewayDevice(object):
         """
 
         if DataPoints.OUTTEMP[0] in data:
-
             if DataPoints.WINDSPEED[0] in data:
                 temperature = data[DataPoints.OUTTEMP[0]]
                 # sensor data is in m/s, the metric formulas expect km/h
@@ -201,25 +224,43 @@ class GatewayDevice(object):
 
                 if DataPoints.OUTHUMI[0] in data:
                     humidity = data[DataPoints.OUTHUMI[0]]
-                    self.logger.debug(f"{temperature=}, {humidity=}, {wind_kmh=}")
+                    self.logger.debug(f'{temperature=}, {humidity=}, {wind_kmh=}')
                     data[DataPoints.HEATINDEX[0]] = get_heat_index(temperature, humidity, units='metric')
-                    data[DataPoints.FEELS_LIKE[0]] = get_feels_like_temperature(temperature, humidity, wind_kmh, units='metric')
+                    data[DataPoints.FEELS_LIKE[0]] = get_feels_like_temperature(
+                        temperature, humidity, wind_kmh, units='metric'
+                    )
 
             if DataPoints.OUTHUMI[0] in data:
-                dewpt_c = get_dew_point(temperature=data[DataPoints.OUTTEMP[0]], humidity_rel=data[DataPoints.OUTHUMI[0]], units='metric')
+                dewpt_c = get_dew_point(
+                    temperature=data[DataPoints.OUTTEMP[0]], humidity_rel=data[DataPoints.OUTHUMI[0]], units='metric'
+                )
                 data[DataPoints.OUTDEWPT[0]] = dewpt_c
-                data[DataPoints.OUTFROSTPT[0]] = get_frost_point(temperature=data[DataPoints.OUTTEMP[0]], dew_point=dewpt_c, units='metric')
-                data[DataPoints.CLOUD_CEILING[0]] = get_cloud_ceiling(temperature=data[DataPoints.OUTTEMP[0]], dew_point=dewpt_c, units='metric')
-                data[DataPoints.OUTABSHUM[0]] = get_abs_hum(temperature=data[DataPoints.OUTTEMP[0]], humidity_rel=data[DataPoints.OUTHUMI[0]], units='metric')
+                data[DataPoints.OUTFROSTPT[0]] = get_frost_point(
+                    temperature=data[DataPoints.OUTTEMP[0]], dew_point=dewpt_c, units='metric'
+                )
+                data[DataPoints.CLOUD_CEILING[0]] = get_cloud_ceiling(
+                    temperature=data[DataPoints.OUTTEMP[0]], dew_point=dewpt_c, units='metric'
+                )
+                data[DataPoints.OUTABSHUM[0]] = get_abs_hum(
+                    temperature=data[DataPoints.OUTTEMP[0]], humidity_rel=data[DataPoints.OUTHUMI[0]], units='metric'
+                )
 
         if DataPoints.INTEMP[0] in data and DataPoints.INHUMI[0] in data:
-            data[DataPoints.INDEWPPOINT[0]] = get_dew_point(temperature=data[DataPoints.INTEMP[0]], humidity_rel=data[DataPoints.INHUMI[0]], units='metric')
-            data[DataPoints.INABSHUM[0]] = get_abs_hum(temperature=data[DataPoints.INTEMP[0]], humidity_rel=data[DataPoints.INHUMI[0]], units='metric')
+            data[DataPoints.INDEWPPOINT[0]] = get_dew_point(
+                temperature=data[DataPoints.INTEMP[0]], humidity_rel=data[DataPoints.INHUMI[0]], units='metric'
+            )
+            data[DataPoints.INABSHUM[0]] = get_abs_hum(
+                temperature=data[DataPoints.INTEMP[0]], humidity_rel=data[DataPoints.INHUMI[0]], units='metric'
+            )
 
         for i in range(1, 9):
             if f'{MasterKeys.TEMP}{i}' in data and f'{MasterKeys.HUMID}{i}' in data:
-                data[f'{MasterKeys.DEWPT}{i}'] = get_dew_point(data[f'{MasterKeys.TEMP}{i}'], data[f'{MasterKeys.HUMID}{i}'], units='metric')
-                data[f'{MasterKeys.ABSHUM}{i}'] = get_abs_hum(data[f'{MasterKeys.TEMP}{i}'], data[f'{MasterKeys.HUMID}{i}'], units='metric')
+                data[f'{MasterKeys.DEWPT}{i}'] = get_dew_point(
+                    data[f'{MasterKeys.TEMP}{i}'], data[f'{MasterKeys.HUMID}{i}'], units='metric'
+                )
+                data[f'{MasterKeys.ABSHUM}{i}'] = get_abs_hum(
+                    data[f'{MasterKeys.TEMP}{i}'], data[f'{MasterKeys.HUMID}{i}'], units='metric'
+                )
 
     def add_wind_data(self, data: dict) -> None:
         """
@@ -227,7 +268,7 @@ class GatewayDevice(object):
 
         :param data: dict of parsed Ecowitt Gateway data
         """
-        
+
         if DataPoints.WINDDIRECTION[0] in data:
             data[DataPoints.WINDDIR_TEXT[0]] = env.degrees_to_direction_16(data[DataPoints.WINDDIRECTION[0]])
 
@@ -238,7 +279,7 @@ class GatewayDevice(object):
 
         if DataPoints.ABSBARO[0] in data:
             data[DataPoints.WEATHER_TEXT[0]] = get_weather_now(data[DataPoints.ABSBARO[0]], self.gw_config.lang)
-                
+
     def add_wind_avg(self, data: dict) -> None:
         """
         Add calculated wind_avg to dict
@@ -247,7 +288,14 @@ class GatewayDevice(object):
         """
 
         if all(k in data for k in (DataPoints.WINDDIRECTION[0], DataPoints.WINDSPEED[0], DataPoints.GUSTSPEED[0])):
-            self.wind_avg10m.append([int(time.time()), data[DataPoints.WINDSPEED[0]], data[DataPoints.WINDDIRECTION[0]], data[DataPoints.GUSTSPEED[0]]])
+            self.wind_avg10m.append(
+                [
+                    int(time.time()),
+                    data[DataPoints.WINDSPEED[0]],
+                    data[DataPoints.WINDDIRECTION[0]],
+                    data[DataPoints.GUSTSPEED[0]],
+                ]
+            )
 
             if DataPoints.WINDSPEED_AVG10M[0] not in data:
                 data[DataPoints.WINDSPEED_AVG10M[0]] = self.get_avg_wind(self.wind_avg10m, 1)
@@ -279,7 +327,7 @@ class GatewayDevice(object):
 
             # calculation for x hour
             if pos_xh_ago >= 0:
-                self.logger.debug(f"calculate {x}h ago with {pos_xh_ago=}")
+                self.logger.debug(f'calculate {x}h ago with {pos_xh_ago=}')
                 time_xh_ago, air_pressure_rel_xh_ago = self.pressure_3h[pos_xh_ago]
                 air_pressure_rel_diff_xh_ago = round(air_pressure_rel - air_pressure_rel_xh_ago, 1)
                 air_pressure_rel_trend_xh_ago = self.get_trend(self.pressure_3h, pos_xh_ago, pos_current)
@@ -293,7 +341,9 @@ class GatewayDevice(object):
 
                 # add weather forecast
                 if x == 3:
-                    data[DataPoints.WEATHER_FORECAST_TEXT[0]] = get_weather_forecast(air_pressure_rel_diff_xh_ago, self.gw_config.lang)
+                    data[DataPoints.WEATHER_FORECAST_TEXT[0]] = get_weather_forecast(
+                        air_pressure_rel_diff_xh_ago, self.gw_config.lang
+                    )
 
     def add_sun_duration(self, data) -> None:
         """
@@ -375,7 +425,7 @@ class GatewayDevice(object):
             if self.rain_mapping_confirmed:
                 self.logger.info(f"Using '{self.rain_total_field}' for rain total")
             else:
-                self.logger.info("No suitable field found for rain")
+                self.logger.info('No suitable field found for rain')
 
         # Do we have a confirmed field to use for calculating piezo rain? If we do we can skip this otherwise we need to look for one.
         if not self.piezo_rain_mapping_confirmed:
@@ -395,7 +445,7 @@ class GatewayDevice(object):
             if self.piezo_rain_mapping_confirmed:
                 self.logger.info(f"Using '{self.piezo_rain_total_field}' for piezo rain total")
             else:
-                self.logger.info("No suitable field found for piezo rain")
+                self.logger.info('No suitable field found for piezo rain')
 
     def calculate_rain(self, data: dict) -> None:
         """
@@ -415,7 +465,9 @@ class GatewayDevice(object):
             # now calculate field rain as the difference between the new and old totals
             data[DataPoints.RAIN[0]] = self.delta_rain(new_total, self.last_rain)
 
-            self.logger.debug(f"calculate_rain: last_rain={self.last_rain} new_total={new_total} calculated rain={data['rain']}")
+            self.logger.debug(
+                f'calculate_rain: last_rain={self.last_rain} new_total={new_total} calculated rain={data["rain"]}'
+            )
             # save the new total as the old total for next time
             self.last_rain = new_total
 
@@ -426,10 +478,14 @@ class GatewayDevice(object):
             # yes on both counts, so get the new total
             piezo_new_total = data[self.piezo_rain_total_field]
             # now calculate field p_rain as the difference between the new and old totals
-            data[DataPoints.PIEZO_RAIN[0]] = self.delta_rain(piezo_new_total, self.piezo_last_rain, descriptor='piezo rain')
+            data[DataPoints.PIEZO_RAIN[0]] = self.delta_rain(
+                piezo_new_total, self.piezo_last_rain, descriptor='piezo rain'
+            )
 
             # log some pertinent values
-            self.logger.debug(f"calculate_rain: piezo_last_rain={self.piezo_last_rain} piezo_new_total={piezo_new_total} calculated p_rain={data['p_rain']}")
+            self.logger.debug(
+                f'calculate_rain: piezo_last_rain={self.piezo_last_rain} piezo_new_total={piezo_new_total} calculated p_rain={data["p_rain"]}'
+            )
             # save the new total as the old total for next time
             self.piezo_last_rain = piezo_new_total
 
@@ -467,13 +523,17 @@ class GatewayDevice(object):
         distance = data.get(DataPoints.LIGHTNING_DIST[0])
         now = int(time.time())
 
-        if strikes >= WarningLevels.TSTORM_WARNCOUNT and distance is not None and distance <= WarningLevels.TSTORM_WARNDIST:
+        if (
+            strikes >= WarningLevels.TSTORM_WARNCOUNT
+            and distance is not None
+            and distance <= WarningLevels.TSTORM_WARNDIST
+        ):
             if not self.thunderstorm_warning:
-                self.logger.info(f"thunderstorm warning: lightning strike in a distance of {distance} km")
+                self.logger.info(f'thunderstorm warning: lightning strike in a distance of {distance} km')
             self.thunderstorm_warning = True
             self.thunderstorm_last_strike = now
         elif self.thunderstorm_warning and now >= self.thunderstorm_last_strike + WarningLevels.TSTORM_EXPIRE * 60:
-            self.logger.info("thunderstorm warning cancelled")
+            self.logger.info('thunderstorm warning cancelled')
             self.thunderstorm_warning = False
 
         return self.thunderstorm_warning
@@ -492,17 +552,17 @@ class GatewayDevice(object):
         # do we have a last rain value
         if last_rain is None:
             # no, log it and return None
-            self.logger.info(f"skipping {descriptor} measurement of {rain}: no last rain")
+            self.logger.info(f'skipping {descriptor} measurement of {rain}: no last rain')
             return None
         # do we have a non-None current rain value
         if rain is None:
             # no, log it and return None
-            self.logger.info(f"skipping {descriptor} measurement: no current rain")
+            self.logger.info(f'skipping {descriptor} measurement: no current rain')
             return None
         # is the last rain value greater than the current rain value
         if rain < last_rain:
             # it is, assume a counter wrap around/reset, log it and return the latest rain value
-            self.logger.info(f" {descriptor} counter wraparound detected: new={rain} last={last_rain}")
+            self.logger.info(f' {descriptor} counter wraparound detected: new={rain} last={last_rain}')
             return rain
         # otherwise return the difference between the counts
         return rain - last_rain
@@ -521,17 +581,17 @@ class GatewayDevice(object):
         # do we have a last count
         if last_count is None:
             # no, log it and return None
-            self.logger.info(f"Skipping lightning count of {count}: no last count")
+            self.logger.info(f'Skipping lightning count of {count}: no last count')
             return None
         # do we have a non-None current count
         if count is None:
             # no, log it and return None
-            self.logger.info("Skipping lightning count: no current count")
+            self.logger.info('Skipping lightning count: no current count')
             return None
         # is the last count greater than the current count
         if count < last_count:
             # it is, assume a counter wrap around/reset, log it and return the latest count
-            self.logger.info(f"Lightning counter wraparound detected: new={count} last={last_count}")
+            self.logger.info(f'Lightning counter wraparound detected: new={count} last={last_count}')
             return count
         # otherwise return the difference between the counts
         return count - last_count
@@ -542,7 +602,6 @@ class GatewayDevice(object):
 
         s = sinSum = cosSum = 0
         for i in range(len(d)):
-
             # for winddir only - average wind dir (field 2)
             if w == 2:  # for winddir only - average wind dir
                 sinSum += sin(radians(d[i][w]))
@@ -617,8 +676,10 @@ class GatewayDevice(object):
         else:
             trend = 0
 
-        s3hstr = "3h" if is3h else "1h"
-        self.logger.debug(f" {s3hstr} diff: {diff_value} hPa trend: {trend} // ({start_pos=} to {end_pos=}: {bigger=}, {smaller=},  {equal=}) ")
+        s3hstr = '3h' if is3h else '1h'
+        self.logger.debug(
+            f' {s3hstr} diff: {diff_value} hPa trend: {trend} // ({start_pos=} to {end_pos=}: {bigger=}, {smaller=},  {equal=}) '
+        )
 
         return trend
 
@@ -626,7 +687,7 @@ class GatewayDevice(object):
         """Create storm warning flag based on pressure differences"""
 
         def what(_pressure_diff):
-            return "dropped" if _pressure_diff < 0 else "risen"
+            return 'dropped' if _pressure_diff < 0 else 'risen'
 
         storm_warning_1h = storm_warning_3h = False
         air_pressure_rel_diff_1h_ago = self.pressure_last['diff'].get('1', 0)
@@ -641,14 +702,16 @@ class GatewayDevice(object):
         if storm_warning_3h or storm_warning_1h:
             if not self.storm_warning_start_time:
                 self.storm_warning_start_time = now
-            self.logger.info(f"storm warning active since air pressure difference is above warning limit.")
-            self.logger.debug(f"{storm_warning_1h=}, {storm_warning_3h=}")
-            self.logger.debug(f"Air pressure has {what(air_pressure_rel_diff_1h_ago)} by {air_pressure_rel_diff_1h_ago} within last hour and {what(air_pressure_rel_diff_3h_ago)} by {air_pressure_rel_diff_3h_ago} within last 3 hours.")
+            self.logger.info('storm warning active since air pressure difference is above warning limit.')
+            self.logger.debug(f'{storm_warning_1h=}, {storm_warning_3h=}')
+            self.logger.debug(
+                f'Air pressure has {what(air_pressure_rel_diff_1h_ago)} by {air_pressure_rel_diff_1h_ago} within last hour and {what(air_pressure_rel_diff_3h_ago)} by {air_pressure_rel_diff_3h_ago} within last 3 hours.'
+            )
 
         elif self.storm_warning_start_time and now >= self.storm_warning_start_time + WarningLevels.STORM_EXPIRE * 60:
             storm_warning_duration = int((now - self.storm_warning_start_time) / 60)
             self.storm_warning_start_time = 0
-            self.logger.info(f"storm warning cancelled after {storm_warning_duration} minutes.")
+            self.logger.info(f'storm warning cancelled after {storm_warning_duration} minutes.')
 
         return bool(self.storm_warning_start_time)
 
@@ -659,10 +722,10 @@ class GatewayDevice(object):
         leakage = ', '.join(sensor for sensor in sensors if data.get(sensor))
         if leakage:
             if not self.leakage_warning:
-                self.logger.warning(f"<WARNING> leakage reported for sensor(s) {leakage}!")
+                self.logger.warning(f'<WARNING> leakage reported for sensor(s) {leakage}!')
                 self.leakage_warning = True
         elif self.leakage_warning:
-            self.logger.warning("<OK> leakage remedied - leakage warning for all sensors cancelled")
+            self.logger.warning('<OK> leakage remedied - leakage warning for all sensors cancelled')
             self.leakage_warning = False
 
         return self.leakage_warning
@@ -680,11 +743,13 @@ class GatewayDevice(object):
                     batterycheck += ', '
                 batterycheck += key
         # check result, log changes and set data field
-        critical = batterycheck != ""
+        critical = batterycheck != ''
         if critical and not self.battery_warning:
-            self.logger.warning(f"<WARNING> Battery level for sensor(s) {batterycheck} is critical - please swap battery")
+            self.logger.warning(
+                f'<WARNING> Battery level for sensor(s) {batterycheck} is critical - please swap battery'
+            )
         elif not critical and self.battery_warning:
-            self.logger.info("<OK> Battery level for all sensors is ok again")
+            self.logger.info('<OK> Battery level for all sensors is ok again')
         self.battery_warning = critical
         data['battery_warning'] = critical
 
@@ -701,7 +766,7 @@ class GatewayDevice(object):
         # check if all sensors are still connected, create log entry data field
         if set(connected_sensors) == set(self.sensors_all):
             if DebugLogConfig.gateway:
-                self.logger.debug(f"check_sensors: All sensors are still connected!")
+                self.logger.debug('check_sensors: All sensors are still connected!')
             self.sensor_warning = False
             data['sensor_warning'] = False
         else:
@@ -714,7 +779,9 @@ class GatewayDevice(object):
                     blacklist.add(sensor)
 
             if blacklist:
-                self.logger.error(f"API: check_sensors: The following sensors where lost (more than {missing_count} data cycles): {list(blacklist)}")
+                self.logger.error(
+                    f'API: check_sensors: The following sensors where lost (more than {missing_count} data cycles): {list(blacklist)}'
+                )
                 self.sensor_warning = True
                 data['sensor_warning'] = True
             else:
@@ -742,18 +809,22 @@ class GatewayDevice(object):
             sun_sec = 0
         else:
             solar_threshold = int(
-                    (0.73 + 0.06 * cos((pi / 180) * 360 * day_of_year / 365))
-                    * 1080
-                    * pow((sin(pi / 180 * elevation_degrees)), 1.25)
-                    * WarningLevels.SUN_COEF
-                    )
+                (0.73 + 0.06 * cos((pi / 180) * 360 * day_of_year / 365))
+                * 1080
+                * pow((sin(pi / 180 * elevation_degrees)), 1.25)
+                * WarningLevels.SUN_COEF
+            )
 
             if solar_radiation > solar_threshold:
                 sun_sec = timestamp - last_timestamp
-                self.logger.debug(f"Sonnenschein mit solar_radiation: {solar_radiation} solar_threshold: {solar_threshold} SUN_COEF: {WarningLevels.SUN_COEF}, sun seconds: {sun_sec}")
+                self.logger.debug(
+                    f'Sonnenschein mit solar_radiation: {solar_radiation} solar_threshold: {solar_threshold} SUN_COEF: {WarningLevels.SUN_COEF}, sun seconds: {sun_sec}'
+                )
             else:
                 sun_sec = 0
-                self.logger.debug(f"kein Sonnenschein mit solar_radiation: {solar_radiation} solar_threshold: {solar_threshold} SUN_COEF: {WarningLevels.SUN_COEF}, sun seconds: {sun_sec}")
+                self.logger.debug(
+                    f'kein Sonnenschein mit solar_radiation: {solar_radiation} solar_threshold: {solar_threshold} SUN_COEF: {WarningLevels.SUN_COEF}, sun seconds: {sun_sec}'
+                )
 
         # update data dict
         sun_sec_last = last_sun_sec_last + sun_sec
@@ -767,8 +838,10 @@ class GatewayDevice(object):
             self.sun_time[name] = (period, last_sun_sec + sun_sec if period == last_period else sun_sec)
         self.sun_time['last'] = (timestamp, sun_sec_last)
 
-        return (int(self.sun_time['hour'][1] / 60),
-                *(round(self.sun_time[name][1] / 3600, 1) for name in ('day', 'week', 'month', 'year')))
+        return (
+            int(self.sun_time['hour'][1] / 60),
+            *(round(self.sun_time[name][1] / 3600, 1) for name in ('day', 'week', 'month', 'year')),
+        )
 
     def update_missing_sensor_dict(self, missing_sensors: list) -> None:
         """
@@ -782,4 +855,4 @@ class GatewayDevice(object):
                 self.sensors_missed[sensor] += 1
 
         if DebugLogConfig.gateway:
-            self.logger.debug(f"sensors_missed={self.sensors_missed}")
+            self.logger.debug(f'sensors_missed={self.sensors_missed}')

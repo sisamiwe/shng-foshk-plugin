@@ -105,15 +105,27 @@ def test_sun_duration_adds_to_running_periods_and_restarts_ended_ones(device):
     plugin = device._plugin_instance
     plugin.shtime.day_of_year = lambda: 356
     plugin.get_sh = lambda: SimpleNamespace(sun=SimpleNamespace(pos=lambda: (0.0, 0.5)))
-    device.sun_time = {'hour': (11, 1800), 'day': (22, 3600), 'week': (52, 7200), 'month': (11, 9000),
-                       'year': (2026, 36000), 'last': (NOW - 600, 0)}
+    device.sun_time = {
+        'hour': (11, 1800),
+        'day': (22, 3600),
+        'week': (52, 7200),
+        'month': (11, 9000),
+        'year': (2026, 36000),
+        'last': (NOW - 600, 0),
+    }
 
     with patch('time.time', return_value=NOW):
         result = device.calculate_sun_duration({'solarradiation': 1000})
 
     assert result == (10, 1.2, 2.2, 0.2, 10.2)
-    assert device.sun_time == {'hour': (12, 600), 'day': (22, 4200), 'week': (52, 7800), 'month': (12, 600),
-                               'year': (2026, 36600), 'last': (NOW, 600)}
+    assert device.sun_time == {
+        'hour': (12, 600),
+        'day': (22, 4200),
+        'week': (52, 7800),
+        'month': (12, 600),
+        'year': (2026, 36600),
+        'last': (NOW, 600),
+    }
 
 
 def test_sun_duration_without_sunshine_only_moves_timestamp(device):

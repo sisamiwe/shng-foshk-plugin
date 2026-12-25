@@ -31,8 +31,9 @@
 
 import struct
 
-from .datapoints import *
-from .utility import *
+from typing import Union
+from .datapoints import MasterKeys, SensorKeys
+from .utility import bytes_to_hex
 
 
 class Sensors(object):
@@ -47,12 +48,12 @@ class Sensors(object):
 
     # map of sensor ids to (short name, long name) and battery byte decode function
     sensor_ids = {
-        b'\x00': {'name': SensorKeys.WH65,   'batt_fn': 'batt_binary'},
-        b'\x01': {'name': SensorKeys.WS68,   'batt_fn': 'batt_volt'},
-        b'\x02': {'name': SensorKeys.WS80,   'batt_fn': 'batt_volt'},
-        b'\x03': {'name': SensorKeys.WH40,   'batt_fn': 'wh40_batt_volt'},
-        b'\x04': {'name': SensorKeys.WH25,   'batt_fn': 'batt_binary'},
-        b'\x05': {'name': SensorKeys.WN26,   'batt_fn': 'batt_binary'},
+        b'\x00': {'name': SensorKeys.WH65, 'batt_fn': 'batt_binary'},
+        b'\x01': {'name': SensorKeys.WS68, 'batt_fn': 'batt_volt'},
+        b'\x02': {'name': SensorKeys.WS80, 'batt_fn': 'batt_volt'},
+        b'\x03': {'name': SensorKeys.WH40, 'batt_fn': 'wh40_batt_volt'},
+        b'\x04': {'name': SensorKeys.WH25, 'batt_fn': 'batt_binary'},
+        b'\x05': {'name': SensorKeys.WN26, 'batt_fn': 'batt_binary'},
         b'\x06': {'name': SensorKeys.WH31_1, 'batt_fn': 'batt_binary'},
         b'\x07': {'name': SensorKeys.WH31_2, 'batt_fn': 'batt_binary'},
         b'\x08': {'name': SensorKeys.WH31_3, 'batt_fn': 'batt_binary'},
@@ -73,7 +74,7 @@ class Sensors(object):
         b'\x17': {'name': SensorKeys.WH41_2, 'batt_fn': 'batt_int'},
         b'\x18': {'name': SensorKeys.WH41_3, 'batt_fn': 'batt_int'},
         b'\x19': {'name': SensorKeys.WH41_4, 'batt_fn': 'batt_int'},
-        b'\x1a': {'name': SensorKeys.WH57,   'batt_fn': 'batt_int'},
+        b'\x1a': {'name': SensorKeys.WH57, 'batt_fn': 'batt_int'},
         b'\x1b': {'name': SensorKeys.WH55_1, 'batt_fn': 'batt_int'},
         b'\x1c': {'name': SensorKeys.WH55_2, 'batt_fn': 'batt_int'},
         b'\x1d': {'name': SensorKeys.WH55_3, 'batt_fn': 'batt_int'},
@@ -86,7 +87,7 @@ class Sensors(object):
         b'\x24': {'name': SensorKeys.WN34_6, 'batt_fn': 'batt_volt'},
         b'\x25': {'name': SensorKeys.WN34_7, 'batt_fn': 'batt_volt'},
         b'\x26': {'name': SensorKeys.WN34_8, 'batt_fn': 'batt_volt'},
-        b'\x27': {'name': SensorKeys.WH45,   'batt_fn': 'batt_int'},
+        b'\x27': {'name': SensorKeys.WH45, 'batt_fn': 'batt_int'},
         b'\x28': {'name': SensorKeys.WN35_1, 'batt_fn': 'batt_volt'},
         b'\x29': {'name': SensorKeys.WN35_2, 'batt_fn': 'batt_volt'},
         b'\x2a': {'name': SensorKeys.WN35_3, 'batt_fn': 'batt_volt'},
@@ -95,8 +96,8 @@ class Sensors(object):
         b'\x2d': {'name': SensorKeys.WN35_6, 'batt_fn': 'batt_volt'},
         b'\x2e': {'name': SensorKeys.WN35_7, 'batt_fn': 'batt_volt'},
         b'\x2f': {'name': SensorKeys.WN35_8, 'batt_fn': 'batt_volt'},
-        b'\x30': {'name': SensorKeys.WS90,   'batt_fn': 'batt_volt', 'low_batt': 3},
-        b'\x31': {'name': SensorKeys.WS85,   'batt_fn': 'batt_volt'}
+        b'\x30': {'name': SensorKeys.WS90, 'batt_fn': 'batt_volt', 'low_batt': 3},
+        b'\x31': {'name': SensorKeys.WS85, 'batt_fn': 'batt_volt'},
     }
     # sensors for which there is no low battery state
     no_low = ['ws80', 'ws85', 'ws90']
@@ -143,27 +144,24 @@ class Sensors(object):
         # do we have any raw sensor ID data
         if id_data is not None and len(id_data) > 0:
             # determine the size of the sensor id data, it's a big endian short (two byte) integer at bytes 4 and 5
-            data_size = struct.unpack(">H", id_data[3:5])[0]
+            data_size = struct.unpack('>H', id_data[3:5])[0]
             # extract the actual sensor id data
-            data = id_data[5:5 + data_size - 4]
+            data = id_data[5 : 5 + data_size - 4]
             index = 0
             # iterate over the data
             while index < len(data):
                 # get the sensor address
-                address = data[index:index + 1]
+                address = data[index : index + 1]
                 # do we know how to decode this address
                 if address in Sensors.sensor_ids.keys():
-                    sensor_id = bytes_to_hex(data[index + 1: index + 5], separator='', caps=False)
-                    batt_fn = Sensors.sensor_ids[data[index:index + 1]]['batt_fn']
+                    sensor_id = bytes_to_hex(data[index + 1 : index + 5], separator='', caps=False)
+                    batt_fn = Sensors.sensor_ids[data[index : index + 1]]['batt_fn']
                     batt = data[index + 5]
                     if not self.gw_config.show_battery and data[index + 6] == 0:
                         batt_state = None
                     else:
                         batt_state = getattr(self, batt_fn)(batt)
-                    self.sensor_data[address] = {'id': sensor_id,
-                                                 'battery': batt_state,
-                                                 'signal': data[index + 6]
-                                                 }
+                    self.sensor_data[address] = {'id': sensor_id, 'battery': batt_state, 'signal': data[index + 6]}
                 else:
                     self.logger.info(f"Unknown sensor ID '{bytes_to_hex(address)}'")
                 # each sensor entry is seven bytes in length so skip to the start of the next sensor
@@ -269,25 +267,25 @@ class Sensors(object):
         batt_fn = Sensors.sensor_ids[address].get('batt_fn')
         if batt_fn == 'batt_binary':
             if value == 0:
-                return "OK"
+                return 'OK'
             elif value == 1:
-                return "low"
+                return 'low'
             else:
                 return 'Unknown'
         elif batt_fn == 'batt_int':
             if value <= 1:
-                return "low"
+                return 'low'
             elif value == 6:
-                return "DC"
+                return 'DC'
             elif value <= 5:
-                return "OK"
+                return 'OK'
             else:
                 return 'Unknown'
         elif batt_fn in ['batt_volt', 'batt_volt_tenth', 'wh40_batt_volt']:
             if value <= 1.2:
-                return "low"
+                return 'low'
             else:
-                return "OK"
+                return 'OK'
 
     @staticmethod
     def batt_binary(batt) -> bool:

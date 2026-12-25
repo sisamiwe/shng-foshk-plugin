@@ -19,8 +19,19 @@ def test_tcp_leak_channel_3_is_parsed(plugin):
 
 
 def test_http_device_info_is_requested_from_device(plugin):
-    response = {'rf_freq': '1', 'sensorType': '1', 'date': '2026-12-22T10:00', 'tz_index': '39', 'dst_stat': '0',
-                'upgrade': '0', 'apAuto': '1', 'newVersion': '0', 'apName': 'GW', 'GW1100APpwd': '', 'time': '20'}
+    response = {
+        'rf_freq': '1',
+        'sensorType': '1',
+        'date': '2026-12-22T10:00',
+        'tz_index': '39',
+        'dst_stat': '0',
+        'upgrade': '0',
+        'apAuto': '1',
+        'newVersion': '0',
+        'apName': 'GW',
+        'GW1100APpwd': '',
+        'time': '20',
+    }
     http = GatewayHttp(plugin)
     http.request = lambda cmd, **kwargs: response
     assert http.get_device_info()['frequency'] == '868 MHz'

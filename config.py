@@ -37,8 +37,19 @@ class GatewayConfig:
     """Class to simplify use and handling of gateway config."""
 
     # known device models
-    known_models: set = ('GW1000', 'GW1100', 'GW2000', 'WH2650', 'WH2680', 'WN1900', 'GW1200', 'WS3800', 'WS3900', 'WS3910')
-    
+    known_models: set = (
+        'GW1000',
+        'GW1100',
+        'GW2000',
+        'WH2650',
+        'WH2680',
+        'WN1900',
+        'GW1200',
+        'WS3800',
+        'WS3900',
+        'WS3910',
+    )
+
     # models supporting get-request
     known_models_with_get_request: set = ('GW1100', 'GW2000')
 
@@ -157,7 +168,7 @@ class GatewayConfig:
     lang: str = 'de'
 
     # Firmware Update URL String
-    FW_UPDATE_URL: str = 'http://download.ecowitt.net/down/filewave?v=FirwaveReadme.txt'.replace("\"", "")
+    FW_UPDATE_URL: str = 'http://download.ecowitt.net/down/filewave?v=FirwaveReadme.txt'.replace('"', '')
 
     def __post_init__(self):
         if self.fw_check_crontab is not None:

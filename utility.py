@@ -50,7 +50,7 @@ def bytes_to_hex(iterable: bytes, separator: str = ' ', caps: bool = True) -> st
         hex_str = iterable.hex()
         if caps:
             hex_str = hex_str.upper()
-        return separator.join(hex_str[i:i + 2] for i in range(0, len(hex_str), 2))
+        return separator.join(hex_str[i : i + 2] for i in range(0, len(hex_str), 2))
     except (TypeError, AttributeError):
         # TypeError - 'iterable' is not iterable
         # AttributeError - likely because separator is None either way we can't represent as a string of hex bytes
@@ -89,8 +89,8 @@ def ver_str_to_num(s: str) -> Union[None, tuple]:
     """Extract the version number of a firmware string as a comparable tuple, e.g. 'GW2000A_V2.1.4' -> (2, 1, 4)"""
 
     try:
-        vpos = s.index("V")+1
-        return tuple(int(part) for part in s[vpos:].split("."))
+        vpos = s.index('V') + 1
+        return tuple(int(part) for part in s[vpos:].split('.'))
     except ValueError:
         return
 
@@ -133,7 +133,7 @@ def is_port_in_use(port: int, host: str = '127.0.0.1') -> bool:
 def utcdatetimestr_to_datetime(utc_datetime_str: str) -> Union[datetime, None]:
     """Decodes string in datetime format to datetime object"""
     try:
-        dt = datetime.strptime(utc_datetime_str, "%Y-%m-%d+%H:%M:%S").replace(tzinfo=timezone.utc).astimezone(tz=None)
+        dt = datetime.strptime(utc_datetime_str, '%Y-%m-%d+%H:%M:%S').replace(tzinfo=timezone.utc).astimezone(tz=None)
     except ValueError:
         return None
     else:

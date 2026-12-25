@@ -27,11 +27,11 @@
 from lib.utils import Utils
 from lib.network import Tcp_server
 
-from .config import *
-from .exceptions import *
-from .utility import *
-from .meteocalcs import *
-from .datapoints import *
+from .config import DebugLogConfig
+from .datapoints import DataPoints, MasterKeys
+from .exceptions import GatewayIOError
+from .meteocalcs import f_to_c, in_to_hpa, in_to_mm, mph_to_ms
+from .utility import is_port_in_use, obfuscate_passwords, to_float, to_int, utcdatetimestr_to_datetime
 
 
 class GatewayTcp(object):
@@ -58,17 +58,19 @@ class GatewayTcp(object):
 
         # log the relevant settings/parameters we are using
         if DebugLogConfig.tcp:
-            self.logger.debug("Starting GatewayTcp")
+            self.logger.debug('Starting GatewayTcp')
 
         # Initialize the TCP server
         try:
-            self.server = Tcp_server(port=port, host=ip, name='foshk', mode=3, terminator=b"\r\n\r\n")
-            self.server.set_callbacks(data_received=self.handle_received_data, incoming_connection=self.handle_connection)
+            self.server = Tcp_server(port=port, host=ip, name='foshk', mode=3, terminator=b'\r\n\r\n')
+            self.server.set_callbacks(
+                data_received=self.handle_received_data, incoming_connection=self.handle_connection
+            )
         except Exception as e:
-            self.logger.warning(f"Server for receiving webhook data could not be set up. Exception {e} occurred.")
+            self.logger.warning(f'Server for receiving webhook data could not be set up. Exception {e} occurred.')
             self.server = None
             pass
-        
+
     def run_server(self):
         """Start listening for data uploaded by the gateway"""
         if self.server:
@@ -102,7 +104,9 @@ class GatewayTcp(object):
         :type data: string
         """
 
-        self.logger.debug(f'Received packet from {client.ip}:{client.port} via HTTP with content {obfuscate_passwords(data)}.')
+        self.logger.debug(
+            f'Received packet from {client.ip}:{client.port} via HTTP with content {obfuscate_passwords(data)}.'
+        )
 
         # the body follows the headers, a header-only or foreign packet carries no data
         body = data.partition('\r\n\r\n')[2] or data
@@ -113,7 +117,7 @@ class GatewayTcp(object):
         try:
             data_dict = self.parser.parse_live_data(body, client.ip)
             if DebugLogConfig.tcp:
-                self.logger.debug(f"parsed post_data={data_dict}")
+                self.logger.debug(f'parsed post_data={data_dict}')
             self.callback(data_dict)
         except Exception as e:
             self.logger.warning(f'Data uploaded by {client.ip} could not be processed: {e!r}')
@@ -130,7 +134,7 @@ class GatewayTcp(object):
         for candidate in range(port, port + 20):
             if not is_port_in_use(candidate, host):
                 return candidate
-            self.logger.debug(f"select_port_for_tcp_server: Port {candidate} is already in use. Trying next one...")
+            self.logger.debug(f'select_port_for_tcp_server: Port {candidate} is already in use. Trying next one...')
         raise GatewayIOError(f'No free port in range {port}-{port + 19} for receiving data')
 
 
@@ -232,7 +236,7 @@ class TcpParser(object):
         'tf_ch7': (f_to_c, DataPoints.TF_USR7[0]),
         'tf_ch8': (f_to_c, DataPoints.TF_USR8[0]),
         # WH45
-        'tf_co2':   (f_to_c, DataPoints.SENSOR_CO2_TEMP[0]),
+        'tf_co2': (f_to_c, DataPoints.SENSOR_CO2_TEMP[0]),
         'humi_co2': (None, DataPoints.SENSOR_CO2_HUM[0]),
         'pm10_co2': (None, DataPoints.SENSOR_CO2_PM10[0]),
         'pm10_24h_co2': (None, DataPoints.SENSOR_CO2_PM10_24[0]),
@@ -335,10 +339,10 @@ class TcpParser(object):
                 else:
                     data_dict[_field] = raw_data_dict[key]
 
-        self.logger.debug(f"POST: convert_data {data_dict=}")
+        self.logger.debug(f'POST: convert_data {data_dict=}')
 
         return data_dict
 
     @staticmethod
     def decode_freq(freq):
-        return f"{freq[:-1]} MHz"
+        return f'{freq[:-1]} MHz'

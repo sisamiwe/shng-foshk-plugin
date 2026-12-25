@@ -36,8 +36,11 @@ from lib.utils import Utils
 from lib.shtime import Shtime
 from .webif import WebInterface
 
-from .gateway_driver import *
-from .utility import *
+from .config import DebugLogConfig, GatewayConfig
+from .datapoints import DataPoints
+from .exceptions import GatewayConnectError, GatewayIOError
+from .gateway_driver import GatewayDriver
+from .utility import is_port_valid
 
 
 class Foshk(SmartPlugin):
@@ -53,11 +56,11 @@ class Foshk(SmartPlugin):
         super().__init__()
 
         # define variables and attributes
-        self._data_lock = threading.RLock()                                # serialises processing of received data
-        self.data_dict = dict()                                            # dict to hold all live data gotten from weather station gateway via post, api and http
-        self.gateway = None                                                # driver object
-        self.alive = False                                                 # plugin alive
-        self.pickle_filepath = f"{os.getcwd()}/var/plugin_data/{self.get_fullname()}"
+        self._data_lock = threading.RLock()  # serialises processing of received data
+        self.data_dict = dict()  # dict to hold all live data gotten from weather station gateway via post, api and http
+        self.gateway = None  # driver object
+        self.alive = False  # plugin alive
+        self.pickle_filepath = f'{os.getcwd()}/var/plugin_data/{self.get_fullname()}'
         self.shtime = Shtime.get_instance()
 
         # get the parameters for the plugin (as defined in metadata plugin.yaml):
@@ -77,7 +80,9 @@ class Foshk(SmartPlugin):
         if not api_update_crontab:
             api_update_crontab = None
         if not (api_update_cycle or api_update_crontab):
-            self.logger.warning(f"{self.get_fullname()}: no update cycle or crontab set. The data will not be polled automatically")
+            self.logger.warning(
+                f'{self.get_fullname()}: no update cycle or crontab set. The data will not be polled automatically'
+            )
 
         fw_check_crontab = self.get_parameter_value('FW_Update_Check_Crontab')
         if not fw_check_crontab:
@@ -85,28 +90,31 @@ class Foshk(SmartPlugin):
 
         _ecowitt_data_cycle = self.get_parameter_value('Ecowitt_Data_Cycle')
 
-        gateway_config = {'ip_address': gateway_address,
-                          'port': gateway_port,
-                          'api_data_cycle': api_update_cycle,
-                          'api_data_crontab': api_update_crontab,
-                          'fw_check_crontab': fw_check_crontab,
-                          'use_wh32': self.get_parameter_value('Use_of_WH32'),
-                          'ignore_wh40_batt': self.get_parameter_value('Ignore_WH40_Battery'),
-                          'discovery_method': self.get_parameter_value('Discovery_Method'),
-                          'lang': self.get_sh().get_defaultlanguage(),
-                          'post_server_cycle': max(_ecowitt_data_cycle, 16) if _ecowitt_data_cycle else 0,
-                          }
+        gateway_config = {
+            'ip_address': gateway_address,
+            'port': gateway_port,
+            'api_data_cycle': api_update_cycle,
+            'api_data_crontab': api_update_crontab,
+            'fw_check_crontab': fw_check_crontab,
+            'use_wh32': self.get_parameter_value('Use_of_WH32'),
+            'ignore_wh40_batt': self.get_parameter_value('Ignore_WH40_Battery'),
+            'discovery_method': self.get_parameter_value('Discovery_Method'),
+            'lang': self.get_sh().get_defaultlanguage(),
+            'post_server_cycle': max(_ecowitt_data_cycle, 16) if _ecowitt_data_cycle else 0,
+        }
 
         # init Config Classes
         self.gw_config = GatewayConfig(**gateway_config)
 
         # get a GatewayDriver object
         try:
-            self.logger.debug(f"Start interrogating.....")
+            self.logger.debug('Start interrogating.....')
             self.gateway = GatewayDriver(plugin_instance=self)
-            self.logger.debug(f"Interrogating {self.gateway.gateway_model} at {self.gateway.ip_address}:{self.gateway.port}")
+            self.logger.debug(
+                f'Interrogating {self.gateway.gateway_model} at {self.gateway.ip_address}:{self.gateway.port}'
+            )
         except (GatewayConnectError, GatewayIOError) as e:
-            self.logger.error(f"Unable to connect to device {self.gw_config.ip_address}: {e}")
+            self.logger.error(f'Unable to connect to device {self.gw_config.ip_address}: {e}')
             self._init_complete = False
             return
 
@@ -115,15 +123,24 @@ class Foshk(SmartPlugin):
     def run(self):
         """Run method for the plugin"""
 
-        self.logger.debug("Run method called")
+        self.logger.debug('Run method called')
 
         # add scheduler
-        self.scheduler_add('poll_api', self.gateway.get_current_api_data, cycle=self.gw_config.api_data_cycle, cron=self.gw_config.api_data_crontab)
+        self.scheduler_add(
+            'poll_api',
+            self.gateway.get_current_api_data,
+            cycle=self.gw_config.api_data_cycle,
+            cron=self.gw_config.api_data_crontab,
+        )
         if self.gw_config.fw_check_crontab is not None:
-            self.scheduler_add('check_fw_update', self.is_firmware_update_available, cron=self.gw_config.fw_check_crontab)
+            self.scheduler_add(
+                'check_fw_update', self.is_firmware_update_available, cron=self.gw_config.fw_check_crontab
+            )
 
         if self.gateway.http:
-            self.scheduler_add('poll_http', self._poll_http, cycle=self.gw_config.api_data_cycle, cron=self.gw_config.api_data_crontab)
+            self.scheduler_add(
+                'poll_http', self._poll_http, cycle=self.gw_config.api_data_cycle, cron=self.gw_config.api_data_crontab
+            )
 
         self.alive = True
 
@@ -131,7 +148,7 @@ class Foshk(SmartPlugin):
             self.gateway.run()
             self._update_gateway_meta_data()
         except GatewayIOError as e:
-            self.logger.error(f"Gateway did not answer during start: {e}")
+            self.logger.error(f'Gateway did not answer during start: {e}')
 
         # let the plugin change the state of pause_item
         if self._pause_item:
@@ -165,17 +182,23 @@ class Foshk(SmartPlugin):
 
             # ignore item for showing fw_update_available, if FW-Update Check is not enabled.
             if foshk_attribute == DataPoints.FIRMWARE_UPDATE_AVAILABLE[0] and not self.gw_config.fw_check_crontab:
-                self.logger.warning(f" Item {item.path()} is configured to show {DataPoints.FIRMWARE_UPDATE_AVAILABLE[0]} but FW-Update Check not enabled. Item ignored")
+                self.logger.warning(
+                    f' Item {item.path()} is configured to show {DataPoints.FIRMWARE_UPDATE_AVAILABLE[0]} but FW-Update Check not enabled. Item ignored'
+                )
                 return
 
             # define data_source
             if self.has_iattr(item.conf, 'foshk_datasource'):
                 foshk_datasource = (self.get_iattr_value(item.conf, 'foshk_datasource')).lower()
                 if foshk_datasource == 'post' and not self.gateway.tcp:
-                    self.logger.warning(f" Item {item.path()} should use datasource {foshk_datasource} as per item.yaml, but 'ECOWITT'-protocol not enabled. Item ignored")
+                    self.logger.warning(
+                        f" Item {item.path()} should use datasource {foshk_datasource} as per item.yaml, but 'ECOWITT'-protocol not enabled. Item ignored"
+                    )
                     return
                 elif foshk_datasource == 'http' and not self.gateway.http:
-                    self.logger.warning(f" Item {item.path()} should use datasource {foshk_datasource} as per item.yaml, but gateway does not support http requests. Item ignored")
+                    self.logger.warning(
+                        f' Item {item.path()} should use datasource {foshk_datasource} as per item.yaml, but gateway does not support http requests. Item ignored'
+                    )
                     return
 
                 source = foshk_datasource
@@ -204,10 +227,12 @@ class Foshk(SmartPlugin):
         """
 
         if self.alive and caller != self.get_fullname():
-            self.logger.info(f"Update item: {item.property.path}, item has been changed outside this plugin")
+            self.logger.info(f'Update item: {item.property.path}, item has been changed outside this plugin')
 
             if self.has_iattr(item.conf, 'foshk_attribute'):
-                self.logger.debug(f"update_item was called with item {item.property.path} from caller {caller}, source {source} and dest {dest}")
+                self.logger.debug(
+                    f'update_item was called with item {item.property.path} from caller {caller}, source {source} and dest {dest}'
+                )
                 foshk_attribute = (self.get_iattr_value(item.conf, 'foshk_attribute')).lower()
 
                 commands = {DataPoints.RESET[0]: self.reset, DataPoints.REBOOT[0]: self.reboot}
@@ -216,9 +241,9 @@ class Foshk(SmartPlugin):
                     try:
                         result = commands[foshk_attribute]()
                     except GatewayIOError as e:
-                        self.logger.error(f"{foshk_attribute} of gateway requested by {caller} failed: {e}")
+                        self.logger.error(f'{foshk_attribute} of gateway requested by {caller} failed: {e}')
                     else:
-                        self.logger.info(f"{foshk_attribute} of gateway requested by {caller}: {result}")
+                        self.logger.info(f'{foshk_attribute} of gateway requested by {caller}: {result}')
                     item(False, self.get_fullname())
 
     #############################################################
@@ -239,7 +264,7 @@ class Foshk(SmartPlugin):
         data[DataPoints.FREQ[0]] = self.system_parameters.get('frequency')
         data[DataPoints.FIRMWARE[0]] = self.firmware_version
         if DebugLogConfig.main_class:
-            self.logger.debug(f"meta_data {data=}")
+            self.logger.debug(f'meta_data {data=}')
         self._update_data_dict(data=data, source='api')
         self._update_item_values(data=data, source='api')
 
@@ -257,7 +282,7 @@ class Foshk(SmartPlugin):
             if not self.alive:
                 return
             if DebugLogConfig.main_class:
-                self.logger.debug(f"{source=}, {data=}")
+                self.logger.debug(f'{source=}, {data=}')
             self._update_data_dict(data=data, source=source)
             self._update_item_values(data=data, source=source)
 
@@ -269,26 +294,28 @@ class Foshk(SmartPlugin):
         :param source: source the data come from
         """
 
-        self.logger.debug(f"Called with {source=}")
+        self.logger.debug(f'Called with {source=}')
 
         for foshk_attribute in data:
             item_list = self.get_items_for_mapping(f'{source}.{foshk_attribute}')
 
             if DebugLogConfig.main_class:
-                self.logger.debug(f"Working {foshk_attribute=}")
+                self.logger.debug(f'Working {foshk_attribute=}')
 
             if not item_list:
                 if DebugLogConfig.main_class:
-                    self.logger.debug(f"No item found for foshk_attribute={foshk_attribute!r} at datasource={source!r} has been found.")
+                    self.logger.debug(
+                        f'No item found for foshk_attribute={foshk_attribute!r} at datasource={source!r} has been found.'
+                    )
                 continue
 
             if DebugLogConfig.main_class:
-                self.logger.debug(f"Got corresponding items: {item_list=}")
+                self.logger.debug(f'Got corresponding items: {item_list=}')
 
             for item in item_list:
                 value = data[foshk_attribute]
                 if DebugLogConfig.main_class:
-                    self.logger.debug(f"Item={item.path()} with {foshk_attribute=}, {source=} will be set to {value=}")
+                    self.logger.debug(f'Item={item.path()} with {foshk_attribute=}, {source=} will be set to {value=}')
                 # update plg_item_dict
                 item_config = self.get_item_config(item)
                 item_config.update({'value': value})
@@ -296,7 +323,7 @@ class Foshk(SmartPlugin):
                 item(value, self.get_fullname(), source)
 
         if DebugLogConfig.main_class:
-            self.logger.debug(f"Updating item values finished")
+            self.logger.debug('Updating item values finished')
 
     def _update_data_dict(self, data: dict, source: str):
         """Updates the plugin internal data dicts"""
@@ -318,32 +345,32 @@ class Foshk(SmartPlugin):
 
         # save pickle
         if data and len(data) > 0:
-            self.logger.debug(f"Start writing data to {filename}")
-            filename = f"{self.pickle_filepath}/{filename}.pkl"
+            self.logger.debug(f'Start writing data to {filename}')
+            filename = f'{self.pickle_filepath}/{filename}.pkl'
             os.makedirs(os.path.dirname(filename), exist_ok=True)
             try:
-                with open(filename, "wb") as output:
+                with open(filename, 'wb') as output:
                     try:
                         pickle.dump(data, output, pickle.HIGHEST_PROTOCOL)
-                        self.logger.debug(f"Successfully wrote data to {filename}")
+                        self.logger.debug(f'Successfully wrote data to {filename}')
                     except Exception as e:
-                        self.logger.debug(f"Unable to write data to {filename}: {e}")
+                        self.logger.debug(f'Unable to write data to {filename}: {e}')
                         pass
             except OSError as e:
-                self.logger.debug(f"Unable to write data to {filename}: {e}")
+                self.logger.debug(f'Unable to write data to {filename}: {e}')
                 pass
 
     def read_pickle(self, filename: str):
 
-        filename = f"{self.pickle_filepath}/{filename}.pkl"
+        filename = f'{self.pickle_filepath}/{filename}.pkl'
         if os.path.exists(filename):
             with open(filename, 'rb') as data:
                 try:
                     data = pickle.load(data)
-                    self.logger.debug(f"Successfully read data from {filename}")
+                    self.logger.debug(f'Successfully read data from {filename}')
                     return data
                 except Exception as e:
-                    self.logger.debug(f"Unable to read data from {filename}: {e}")
+                    self.logger.debug(f'Unable to read data from {filename}: {e}')
                     return None
 
         self.logger.debug(f"Unable to read data from {filename}: 'File/Path not existing'")

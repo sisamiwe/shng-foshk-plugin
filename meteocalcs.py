@@ -29,25 +29,26 @@ from typing import Union
 import lib.env as env
 
 
-MAGNUS_COEFFICIENTS = dict(
-    positive=dict(a=6.11213, b=17.5043, c=241.2),
-    negative=dict(a=6.11153, b=22.4433, c=272.186),
-    )
-ZERO_CELSIUS_IN_KELVIN = 273.15                 # 0K = -273.15°C
-M_WASSERDAMPF = 18.016                          # Molekulargewicht des Wasserdampfes in kg/kmol
-S2B = 126.7                                     # 1W/m² = 126.7 lux
-NA = 6.02214129e23                              # Avogadro-Konstante
-KB = 1.3806488e-23                              # Boltzmann-Konstante
-R = NA * KB * 1000                              # allgemeine Gaskonstante in J/(kmol*K) https://de.wikipedia.org/wiki/Gaskonstante
-R_WATER_VAPOUR = 461.4                          # https://de.wikipedia.org/wiki/Gaskonstante
-R_DRY_AIR = 287.058                             # specific gas constant of dry air
-R_CO2 = 188.9                                   # specific gas constant of carbon dioxide
-STEFAN_BOLTZMANN_CONSTANT = 5.670367e-8         # Stefan-Boltzmann constant for blackbody-radiation https://de.wikipedia.org/wiki/Stefan-Boltzmann-Gesetz
-SOLAR_CONSTANT_TOA = 1367                       # solar constant at top of atmosphere https://de.wikipedia.org/wiki/Solarkonstante
-DENSITY_WATER_0C = 999.87                       # density of water at 0°C and standard sea-level atmospheric https://water.usgs.gov/edu/density.html
-SPECIFIC_HEAT_CAPACITY_DRY_AIR = 1005           # specific heat capacity of dry air at constant pressure https://de.wikipedia.org/wiki/Spezifische_Wärmekapazität
-ENTHALPY_OF_VAPORIZATION_WATER_100C = 2257e3    # enthalpy of vaporization of liquid water https://en.wikipedia.org/wiki/Enthalpy_of_vaporization
-EARTH_RADIUS = 6371000                          # Earth radius in meters
+MAGNUS_COEFFICIENTS = dict(positive=dict(a=6.11213, b=17.5043, c=241.2), negative=dict(a=6.11153, b=22.4433, c=272.186))
+ZERO_CELSIUS_IN_KELVIN = 273.15  # 0K = -273.15°C
+M_WASSERDAMPF = 18.016  # Molekulargewicht des Wasserdampfes in kg/kmol
+S2B = 126.7  # 1W/m² = 126.7 lux
+NA = 6.02214129e23  # Avogadro-Konstante
+KB = 1.3806488e-23  # Boltzmann-Konstante
+R = NA * KB * 1000  # allgemeine Gaskonstante in J/(kmol*K) https://de.wikipedia.org/wiki/Gaskonstante
+R_WATER_VAPOUR = 461.4  # https://de.wikipedia.org/wiki/Gaskonstante
+R_DRY_AIR = 287.058  # specific gas constant of dry air
+R_CO2 = 188.9  # specific gas constant of carbon dioxide
+STEFAN_BOLTZMANN_CONSTANT = 5.670367e-8  # Stefan-Boltzmann constant for blackbody-radiation https://de.wikipedia.org/wiki/Stefan-Boltzmann-Gesetz
+SOLAR_CONSTANT_TOA = 1367  # solar constant at top of atmosphere https://de.wikipedia.org/wiki/Solarkonstante
+DENSITY_WATER_0C = (
+    999.87  # density of water at 0°C and standard sea-level atmospheric https://water.usgs.gov/edu/density.html
+)
+SPECIFIC_HEAT_CAPACITY_DRY_AIR = 1005  # specific heat capacity of dry air at constant pressure https://de.wikipedia.org/wiki/Spezifische_Wärmekapazität
+ENTHALPY_OF_VAPORIZATION_WATER_100C = (
+    2257e3  # enthalpy of vaporization of liquid water https://en.wikipedia.org/wiki/Enthalpy_of_vaporization
+)
+EARTH_RADIUS = 6371000  # Earth radius in meters
 
 
 def get_dew_point(temperature: float, humidity_rel: float, units: str = 'imperial') -> Union[float, None]:
@@ -105,7 +106,11 @@ def get_frost_point(temperature: float, dew_point: float, units: str = 'imperial
     try:
         dew_point_k = ZERO_CELSIUS_IN_KELVIN + dew_point
         temperature_k = ZERO_CELSIUS_IN_KELVIN + temperature
-        frost_point_k = dew_point_k - temperature_k + 2671.02 / ((2954.61 / temperature_k) + 2.193665 * math.log(temperature_k) - 13.3448)
+        frost_point_k = (
+            dew_point_k
+            - temperature_k
+            + 2671.02 / ((2954.61 / temperature_k) + 2.193665 * math.log(temperature_k) - 13.3448)
+        )
     except ValueError:
         frost_point_c = -9999
     else:
@@ -127,7 +132,14 @@ def get_abs_hum(temperature: float, humidity_rel: float, units: str = 'metric') 
     if units != 'metric':
         return
 
-    return round(10 ** 5 * M_WASSERDAMPF / R * water_vapor_pressure(temperature, humidity_rel) / (temperature + ZERO_CELSIUS_IN_KELVIN), 1)
+    return round(
+        10**5
+        * M_WASSERDAMPF
+        / R
+        * water_vapor_pressure(temperature, humidity_rel)
+        / (temperature + ZERO_CELSIUS_IN_KELVIN),
+        1,
+    )
 
 
 def get_windchill_index(temperature: float, wind_speed: float, units: str = 'imperial') -> Union[float, None]:
@@ -163,12 +175,7 @@ def get_windchill_index(temperature: float, wind_speed: float, units: str = 'imp
 
     if T <= 50 and V >= 3:
         # NWS coefficients for °F and mph
-        WCI = math.fsum([
-            35.74,
-            0.6215 * T,
-            -35.75 * math.pow(V, 0.16),
-            0.4275 * T * math.pow(V, 0.16),
-        ])
+        WCI = math.fsum([35.74, 0.6215 * T, -35.75 * math.pow(V, 0.16), 0.4275 * T * math.pow(V, 0.16)])
     else:
         WCI = T
 
@@ -218,17 +225,9 @@ def get_heat_index(temperature: float, humidity_rel: float, units: str = 'imperi
     HI = 0.5 * (T + 61.0 + (T - 68.0) * 1.2 + RH * 0.094)
 
     if HI >= 80:
-        HI = math.fsum([
-            c1,
-            c2 * T,
-            c3 * RH,
-            c4 * T * RH,
-            c5 * T ** 2,
-            c6 * RH ** 2,
-            c7 * T ** 2 * RH,
-            c8 * T * RH ** 2,
-            c9 * T ** 2 * RH ** 2,
-        ])
+        HI = math.fsum(
+            [c1, c2 * T, c3 * RH, c4 * T * RH, c5 * T**2, c6 * RH**2, c7 * T**2 * RH, c8 * T * RH**2, c9 * T**2 * RH**2]
+        )
         if RH < 13 and 80 <= T <= 112:
             HI = HI - ((13 - RH) / 4) * math.sqrt((17 - math.fabs(T - 95.0)) / 17)
             if RH > 85 and 80 <= T <= 87:
@@ -240,7 +239,9 @@ def get_heat_index(temperature: float, humidity_rel: float, units: str = 'imperi
     return round(HI, 1)
 
 
-def get_feels_like_temperature(temperature: float, humidity_rel: float, wind_speed: float, units: str = 'imperial') -> Union[float, None]:
+def get_feels_like_temperature(
+    temperature: float, humidity_rel: float, wind_speed: float, units: str = 'imperial'
+) -> Union[float, None]:
     """Calculate Feels Like temperature based on NOAA.
 
     Logic:
@@ -289,9 +290,9 @@ def get_weather_now(pressure: float, lang: str = 'de') -> str:
     :return: weather description as string
     """
 
-    _weather_now_de = ["stürmisch, Regen", "regnerisch", "wechselhaft", "sonnig", "trocken, Gewitter"]
-    _weather_now_en = ["stormy, rainy", "rainy", "unstable", "sunny", "dry, thunderstorm"]
-    _weather_now = _weather_now_de if lang == "de" else _weather_now_en
+    _weather_now_de = ['stürmisch, Regen', 'regnerisch', 'wechselhaft', 'sonnig', 'trocken, Gewitter']
+    _weather_now_en = ['stormy, rainy', 'rainy', 'unstable', 'sunny', 'dry, thunderstorm']
+    _weather_now = _weather_now_de if lang == 'de' else _weather_now_en
 
     if pressure <= 980:
         entry = 0  # stürmisch, Regen
@@ -316,9 +317,27 @@ def get_weather_forecast(pressure_differance: float, lang: str = 'de') -> str:
     :return: weather forecast string
     """
 
-    _weather_forecast_de = ["Sturm mit Hagel", "Regen/Unwetter", "regnerisch", "baldiger Regen", "gleichbleibend", "lange schön", "schön & labil", "Sturmwarnung"]
-    _weather_forecast_en = ["storm with hail", "rain/storm", "rainy", "soon rain", "constant", "nice for a long time", "nice & unstable", "storm warning"]
-    _weather_forecast = _weather_forecast_de if lang == "de" else _weather_forecast_en
+    _weather_forecast_de = [
+        'Sturm mit Hagel',
+        'Regen/Unwetter',
+        'regnerisch',
+        'baldiger Regen',
+        'gleichbleibend',
+        'lange schön',
+        'schön & labil',
+        'Sturmwarnung',
+    ]
+    _weather_forecast_en = [
+        'storm with hail',
+        'rain/storm',
+        'rainy',
+        'soon rain',
+        'constant',
+        'nice for a long time',
+        'nice & unstable',
+        'storm warning',
+    ]
+    _weather_forecast = _weather_forecast_de if lang == 'de' else _weather_forecast_en
 
     if pressure_differance <= -8:
         wproglvl = 0  # Sturm mit Hagel
@@ -340,7 +359,9 @@ def get_weather_forecast(pressure_differance: float, lang: str = 'de') -> str:
     return _weather_forecast[wproglvl]
 
 
-def get_cloud_ceiling(temperature: float, humidity_rel: float = None, dew_point: float = None, units: str = 'imperial') -> Union[float, None]:
+def get_cloud_ceiling(
+    temperature: float, humidity_rel: float = None, dew_point: float = None, units: str = 'imperial'
+) -> Union[float, None]:
     """
     Computes cloud ceiling (Wolkenuntergrenze/Konvektionskondensationsniveau)
     Faustformel für die Berechnung der Höhe der Wolkenuntergrenze von Quellwolken: Höhe in Meter = 122 x Spread (Taupunktdifferenz)
@@ -368,7 +389,7 @@ def get_cloud_ceiling(temperature: float, humidity_rel: float = None, dew_point:
 
 
 def get_aqi_from_pm25(pm25_value):
-    if type(pm25_value) != float:
+    if type(pm25_value) is not float:
         return -9999
     elif pm25_value < 12.1:
         I_high = 50
@@ -409,7 +430,7 @@ def get_aqi_from_pm25(pm25_value):
 
 
 def get_aqi_from_pm10(pm10_value):
-    if type(pm10_value) != float:
+    if type(pm10_value) is not float:
         return -9999
     elif pm10_value < 55:
         I_high = 50
@@ -469,7 +490,9 @@ def get_aqi_level_from_aqi(aqi):  # US AQI
     return level
 
 
-def get_co2_level(co2):  # according to https://www.breeze-technologies.de/de/blog/calculating-an-actionable-indoor-air-quality-index/ and https://sensebox.de/docs/CO2-Ampel_Lehrhandreichung.pdf
+def get_co2_level(
+    co2,
+):  # according to https://www.breeze-technologies.de/de/blog/calculating-an-actionable-indoor-air-quality-index/ and https://sensebox.de/docs/CO2-Ampel_Lehrhandreichung.pdf
     level = 0
     try:
         if co2 <= 400:
@@ -547,10 +570,24 @@ def get_condensation(temperature: float, humidity_rel: float) -> tuple:
 
 def get_comfort_from_dewpoint(dew_point: float, lang: str = 'de') -> str:
 
-    comfort_de = ('etwas zu trocken', 'trocken und komfortabel', 'stickig', 'unangenehm', 'mäßige Schwüle', 'starke Schwüle', 'extreme Schwüle')
-    comfort_en = ('A bit dry for some', 'dry and comfortable', 'getting sticky', 'Unpleasant, lots of moisture in the air', 'oppressive, even dangerous')
+    comfort_de = (
+        'etwas zu trocken',
+        'trocken und komfortabel',
+        'stickig',
+        'unangenehm',
+        'mäßige Schwüle',
+        'starke Schwüle',
+        'extreme Schwüle',
+    )
+    comfort_en = (
+        'A bit dry for some',
+        'dry and comfortable',
+        'getting sticky',
+        'Unpleasant, lots of moisture in the air',
+        'oppressive, even dangerous',
+    )
 
-    comfort = comfort_de if lang == "de" else comfort_en
+    comfort = comfort_de if lang == 'de' else comfort_en
 
     if dew_point < 10:
         return comfort[0]

@@ -34,20 +34,34 @@ import requests
 
 import lib.env as env
 
-from .exceptions import *
-from .config import *
-from .datapoints import *
-from .utility import *
-from .meteocalcs import *
+import time
+from datetime import datetime
+from .config import DebugLogConfig
+from .datapoints import DataPoints, MasterKeys
+from .exceptions import UnknownHttpCommand
+from .meteocalcs import in_to_hpa, in_to_mm, mph_to_ms
 
 
 class GatewayHttp(object):
     """Class to interact with a gateway device via HTTP requests."""
 
     # HTTP request commands
-    commands = ['get_version', 'get_livedata_info', 'get_ws_settings', 'get_calibration_data', 'get_rain_totals', 'get_device_info',
-                'get_sensors_info', 'get_network_info', 'get_units_info', 'get_cli_soilad', 'get_cli_multiCh',
-                'get_cli_pm25', 'get_cli_co2', 'get_piezo_rain']
+    commands = [
+        'get_version',
+        'get_livedata_info',
+        'get_ws_settings',
+        'get_calibration_data',
+        'get_rain_totals',
+        'get_device_info',
+        'get_sensors_info',
+        'get_network_info',
+        'get_units_info',
+        'get_cli_soilad',
+        'get_cli_multiCh',
+        'get_cli_pm25',
+        'get_cli_co2',
+        'get_piezo_rain',
+    ]
 
     def __init__(self, plugin_instance):
         """Initialise a HttpRequest object."""
@@ -83,7 +97,7 @@ class GatewayHttp(object):
             Builds a request url
             :return: string of the url, dependent on settings of the FritzDevice
             """
-            return f"http://{self.gw_config.ip_address}/{cmd}?"
+            return f'http://{self.gw_config.ip_address}/{cmd}?'
 
         # an invalid command
         if cmd not in GatewayHttp.commands:
@@ -94,12 +108,12 @@ class GatewayHttp(object):
         try:
             rsp = self._session.get(url, params=params, timeout=self.gw_config.request_timeout)
         except Exception as e:
-            self.logger.error(f"Error during GET request {e} occurred.")
+            self.logger.error(f'Error during GET request {e} occurred.')
         else:
             status_code = rsp.status_code
             if status_code == 200:
                 if DebugLogConfig.http:
-                    self.logger.debug("Sending HTTP request successful")
+                    self.logger.debug('Sending HTTP request successful')
                 if result == 'json':
                     try:
                         data = rsp.json()
@@ -111,12 +125,12 @@ class GatewayHttp(object):
                     return rsp.text.strip()
             elif status_code == 403:
                 if DebugLogConfig.http:
-                    self.logger.debug("HTTP access denied.")
+                    self.logger.debug('HTTP access denied.')
             else:
-                self.logger.error(f"HTTP request error code: {status_code}")
+                self.logger.error(f'HTTP request error code: {status_code}')
                 rsp.raise_for_status()
                 if DebugLogConfig.http:
-                    self.logger.debug(f"Url: {url}, Params: {params}")
+                    self.logger.debug(f'Url: {url}, Params: {params}')
 
     def get_version(self):
         """Get the device firmware related information.
@@ -168,17 +182,17 @@ class HttpParser(object):
     # dict to match channels to senors
     sensor_names = {
         'common_list': {'name': MasterKeys.WN34, 'batt_fn': 'batt_int'},
-        'piezoRain':   {'name': MasterKeys.WS90, 'batt_fn': 'batt_int'},
-        'lightning':   {'name': MasterKeys.WH57, 'batt_fn': 'batt_int'},
-        'co2':         {'name': MasterKeys.WH45, 'batt_fn': 'batt_int'},
-        'wh25':        {'name': MasterKeys.WH25, 'batt_fn': 'batt_int'},
-        'ch_pm25':     {'name': MasterKeys.WH41, 'batt_fn': 'batt_int'},
-        'ch_leak':     {'name': MasterKeys.WH55, 'batt_fn': 'batt_int'},
-        'ch_aisle':    {'name': MasterKeys.WH31, 'batt_fn': 'batt_int'},
-        'ch_soil':     {'name': MasterKeys.WH51, 'batt_fn': 'batt_int'},
-        'ch_temp':     {'name': MasterKeys.WN30, 'batt_fn': 'batt_int'},
-        'ch_leaf':     {'name': MasterKeys.WN35, 'batt_fn': 'batt_int'},
-        'rain':        {'name': MasterKeys.WH65, 'batt_fn': 'batt_int'},
+        'piezoRain': {'name': MasterKeys.WS90, 'batt_fn': 'batt_int'},
+        'lightning': {'name': MasterKeys.WH57, 'batt_fn': 'batt_int'},
+        'co2': {'name': MasterKeys.WH45, 'batt_fn': 'batt_int'},
+        'wh25': {'name': MasterKeys.WH25, 'batt_fn': 'batt_int'},
+        'ch_pm25': {'name': MasterKeys.WH41, 'batt_fn': 'batt_int'},
+        'ch_leak': {'name': MasterKeys.WH55, 'batt_fn': 'batt_int'},
+        'ch_aisle': {'name': MasterKeys.WH31, 'batt_fn': 'batt_int'},
+        'ch_soil': {'name': MasterKeys.WH51, 'batt_fn': 'batt_int'},
+        'ch_temp': {'name': MasterKeys.WN30, 'batt_fn': 'batt_int'},
+        'ch_leaf': {'name': MasterKeys.WN35, 'batt_fn': 'batt_int'},
+        'rain': {'name': MasterKeys.WH65, 'batt_fn': 'batt_int'},
     }
 
     http_data_struct = {
@@ -252,7 +266,7 @@ class HttpParser(object):
         def parse_value(_val: str, unit: str = None, convert_to_si: bool = True):
 
             if unit:
-                _val = f"{_val} {unit}"
+                _val = f'{_val} {unit}'
 
             try:
                 _value = float(_val)
@@ -292,13 +306,15 @@ class HttpParser(object):
                     value = parse_value(sensor.get('val'), sensor.get('unit'))
                     if key:
                         # the piezo gauge uses the same ids as the traditional one
-                        data_dict.update({f"{MasterKeys.PIEZO}{key}" if entry == 'piezoRain' else key: value})
+                        data_dict.update({f'{MasterKeys.PIEZO}{key}' if entry == 'piezoRain' else key: value})
                     else:
                         self.logger.info(f"Parsing for {sensor['id']=} not defined. {key=}, {value=}")
 
                     battery = sensor.get('battery')
                     if battery:
-                        data_dict.update({f"{self.sensor_names[entry]['name']}{MasterKeys.BATTERY_EXTENTION}": parse_value(battery)})
+                        data_dict.update(
+                            {f'{self.sensor_names[entry]["name"]}{MasterKeys.BATTERY_EXTENTION}': parse_value(battery)}
+                        )
 
             # parse wh25
             elif entry in ['wh25']:
@@ -313,14 +329,14 @@ class HttpParser(object):
                         if key and value is not None:
                             data_dict.update({key: value})
                         else:
-                            self.logger.info(f"Parsing for {detail=} not defined. {key=}, {value=}")
+                            self.logger.info(f'Parsing for {detail=} not defined. {key=}, {value=}')
 
             # parse sensors without channel
             elif entry in ['lightning', 'co2']:
                 for sensor in data[entry]:
                     for detail in sensor:
                         if 'battery' in detail:
-                            key = f"{self.sensor_names[entry]['name']}{MasterKeys.BATTERY_EXTENTION}"
+                            key = f'{self.sensor_names[entry]["name"]}{MasterKeys.BATTERY_EXTENTION}'
                             raw_value = parse_value(sensor[detail])
                             batt_fn = self.sensor_names[entry]['batt_fn']
                             value = getattr(self, batt_fn)(raw_value)
@@ -334,24 +350,26 @@ class HttpParser(object):
                         if key and value is not None:
                             data_dict.update({key: value})
                         else:
-                            self.logger.info(f"Parsing for {detail=} not defined. {key=}, {value=}")
+                            self.logger.info(f'Parsing for {detail=} not defined. {key=}, {value=}')
 
             # parse sensors with channels
             elif entry in ['ch_pm25', 'ch_leak', 'ch_soil', 'ch_temp', 'ch_leaf', 'ch_aisle']:
                 for sensor in data[entry]:
-                    channel = parse_value(sensor.get("channel"))
+                    channel = parse_value(sensor.get('channel'))
                     for detail in sensor:
                         value = None
                         if 'battery' in detail:
-                            name = f"{self.sensor_names[entry]['name']}{MasterKeys.SEPARATOR}{MasterKeys.CHANNEL}{channel}"
-                            key = f"{name}{MasterKeys.BATTERY_EXTENTION}"
+                            name = (
+                                f'{self.sensor_names[entry]["name"]}{MasterKeys.SEPARATOR}{MasterKeys.CHANNEL}{channel}'
+                            )
+                            key = f'{name}{MasterKeys.BATTERY_EXTENTION}'
                             raw_value = parse_value(sensor[detail])
                             batt_fn = self.sensor_names[entry]['batt_fn']
                             value = getattr(self, batt_fn)(raw_value)
                         else:
                             key = self.http_data_struct.get(detail)
                             if key:
-                                key = f"{key}{channel}"
+                                key = f'{key}{channel}'
                                 if 'temp' in detail:
                                     value = parse_value(sensor[detail], sensor.get('unit'))
                                 else:
@@ -360,7 +378,7 @@ class HttpParser(object):
                         if key and value is not None:
                             data_dict.update({key: value})
                         else:
-                            self.logger.info(f"Parsing for {detail=} not defined. {key=}, {value=}")
+                            self.logger.info(f'Parsing for {detail=} not defined. {key=}, {value=}')
 
         data_dict.update({'timestamp': int(time.time())})
 
