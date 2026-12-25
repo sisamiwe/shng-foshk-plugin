@@ -176,6 +176,39 @@ class GatewayHttp(object):
         return self.parser.parse_livedata(data) if data else {}
 
 
+_SI_CONVERTERS = {'mph': mph_to_ms, 'in': in_to_mm, 'inhg': in_to_hpa, 'f': env.f_to_c}
+
+
+def _parse_value(text: str, unit: str | None = None):
+    """
+    Convert a value string of the HTTP API into a number in SI units.
+
+    :param text: value as sent by the gateway, optionally followed by '%' or a unit
+    :param unit: unit sent separately from the value
+    :return: int, float or string; None if the gateway sent 'None'
+    """
+    if unit:
+        text = f'{text} {unit}'
+
+    try:
+        value = float(text)
+        return int(value) if value % 1 == 0 else value
+    except ValueError:
+        value = text.lstrip()
+
+    if value == 'None':
+        return None
+    if value.endswith('%'):
+        return _parse_value(value[:-1])
+    if ' ' not in value:
+        return value
+
+    parts = value.split(' ')
+    number = _parse_value(parts[0])
+    converter = _SI_CONVERTERS.get(parts[1].lower())
+    return converter(number) if converter else number
+
+
 class HttpParser(object):
     """Class to parse Ecowitt Gateway sensor data."""
 
@@ -262,127 +295,92 @@ class HttpParser(object):
         Parse raw sensor live data from get_request.
         Parse the raw sensor data and create a dict of sensor observations/status data. Add a timestamp to the data if one does not already exist.
         """
-
-        def parse_value(_val: str, unit: str = None, convert_to_si: bool = True):
-
-            if unit:
-                _val = f'{_val} {unit}'
-
-            try:
-                _value = float(_val)
-                if _value % 1 == 0:
-                    _value = int(_value)
-            except ValueError:
-                _value = _val.lstrip()
-                if _value == 'None':
-                    return
-                elif _value.endswith('%'):
-                    _value = parse_value(_value[:-1])
-                elif ' ' in _value:
-                    _value_var = _value.split(' ')
-                    _value = parse_value(_value_var[0])
-                    _unit = _value_var[1].lower()
-
-                    if convert_to_si:
-                        if _unit == 'mph':
-                            _value = mph_to_ms(_value)
-                        elif _unit == 'in':
-                            _value = in_to_mm(_value)
-                        elif _unit == 'inhg':
-                            _value = in_to_hpa(_value)
-                        elif _unit == 'f':
-                            _value = env.f_to_c(_value)
-                        elif _unit == 'mph':
-                            _value = mph_to_ms(_value)
-            return _value
-
         data_dict = dict()
 
         for entry in data:
             # parse sensor using sensor id
             if entry in ['common_list', 'rain', 'piezoRain']:
-                for sensor in data[entry]:
-                    key = self.http_data_struct.get(sensor['id'])
-                    value = parse_value(sensor.get('val'), sensor.get('unit'))
-                    if key:
-                        # the piezo gauge uses the same ids as the traditional one
-                        data_dict.update({f'{MasterKeys.PIEZO}{key}' if entry == 'piezoRain' else key: value})
-                    else:
-                        self.logger.info(f"Parsing for {sensor['id']=} not defined. {key=}, {value=}")
-
-                    battery = sensor.get('battery')
-                    if battery:
-                        data_dict.update(
-                            {f'{self.sensor_names[entry]["name"]}{MasterKeys.BATTERY_EXTENTION}': parse_value(battery)}
-                        )
-
+                self._parse_id_sensors(entry, data[entry], data_dict)
             # parse wh25
             elif entry in ['wh25']:
-                for sensor in data[entry]:
-                    for detail in sensor:
-                        key = self.http_data_struct.get(detail)
-                        if detail == 'intemp':
-                            value = parse_value(sensor[detail], sensor.get('unit'))
-                        else:
-                            value = parse_value(sensor[detail])
-
-                        if key and value is not None:
-                            data_dict.update({key: value})
-                        else:
-                            self.logger.info(f'Parsing for {detail=} not defined. {key=}, {value=}')
-
+                self._parse_wh25(data[entry], data_dict)
             # parse sensors without channel
             elif entry in ['lightning', 'co2']:
-                for sensor in data[entry]:
-                    for detail in sensor:
-                        if 'battery' in detail:
-                            key = f'{self.sensor_names[entry]["name"]}{MasterKeys.BATTERY_EXTENTION}'
-                            raw_value = parse_value(sensor[detail])
-                            batt_fn = self.sensor_names[entry]['batt_fn']
-                            value = getattr(self, batt_fn)(raw_value)
-                        else:
-                            key = self.http_data_struct.get(detail)
-                            if detail in ['temp']:
-                                value = parse_value(sensor[detail], sensor.get('unit'))
-                            else:
-                                value = parse_value(sensor[detail])
-
-                        if key and value is not None:
-                            data_dict.update({key: value})
-                        else:
-                            self.logger.info(f'Parsing for {detail=} not defined. {key=}, {value=}')
-
+                self._parse_single_sensors(entry, data[entry], data_dict)
             # parse sensors with channels
             elif entry in ['ch_pm25', 'ch_leak', 'ch_soil', 'ch_temp', 'ch_leaf', 'ch_aisle']:
-                for sensor in data[entry]:
-                    channel = parse_value(sensor.get('channel'))
-                    for detail in sensor:
-                        value = None
-                        if 'battery' in detail:
-                            name = (
-                                f'{self.sensor_names[entry]["name"]}{MasterKeys.SEPARATOR}{MasterKeys.CHANNEL}{channel}'
-                            )
-                            key = f'{name}{MasterKeys.BATTERY_EXTENTION}'
-                            raw_value = parse_value(sensor[detail])
-                            batt_fn = self.sensor_names[entry]['batt_fn']
-                            value = getattr(self, batt_fn)(raw_value)
-                        else:
-                            key = self.http_data_struct.get(detail)
-                            if key:
-                                key = f'{key}{channel}'
-                                if 'temp' in detail:
-                                    value = parse_value(sensor[detail], sensor.get('unit'))
-                                else:
-                                    value = parse_value(sensor[detail])
-
-                        if key and value is not None:
-                            data_dict.update({key: value})
-                        else:
-                            self.logger.info(f'Parsing for {detail=} not defined. {key=}, {value=}')
+                self._parse_channel_sensors(entry, data[entry], data_dict)
 
         data_dict.update({'timestamp': int(time.time())})
 
         return data_dict
+
+    def _parse_id_sensors(self, entry: str, sensors: list, data_dict: dict) -> None:
+        """Add the values of sensors identified by an id to data_dict."""
+        for sensor in sensors:
+            key = self.http_data_struct.get(sensor['id'])
+            value = _parse_value(sensor.get('val'), sensor.get('unit'))
+            if key:
+                # the piezo gauge uses the same ids as the traditional one
+                data_dict.update({f'{MasterKeys.PIEZO}{key}' if entry == 'piezoRain' else key: value})
+            else:
+                self.logger.info(f"Parsing for {sensor['id']=} not defined. {key=}, {value=}")
+
+            battery = sensor.get('battery')
+            if battery:
+                data_dict.update(
+                    {f'{self.sensor_names[entry]["name"]}{MasterKeys.BATTERY_EXTENTION}': _parse_value(battery)}
+                )
+
+    def _parse_wh25(self, sensors: list, data_dict: dict) -> None:
+        """Add the values of the indoor sensor WH25 to data_dict."""
+        for sensor in sensors:
+            for detail in sensor:
+                unit = sensor.get('unit') if detail == 'intemp' else None
+                key = self.http_data_struct.get(detail)
+                self._add_value(data_dict, detail, key, _parse_value(sensor[detail], unit))
+
+    def _parse_single_sensors(self, entry: str, sensors: list, data_dict: dict) -> None:
+        """Add the values of sensors without channel to data_dict."""
+        for sensor in sensors:
+            for detail in sensor:
+                if 'battery' in detail:
+                    key = f'{self.sensor_names[entry]["name"]}{MasterKeys.BATTERY_EXTENTION}'
+                    value = self._battery_value(entry, sensor[detail])
+                else:
+                    key = self.http_data_struct.get(detail)
+                    unit = sensor.get('unit') if detail in ['temp'] else None
+                    value = _parse_value(sensor[detail], unit)
+                self._add_value(data_dict, detail, key, value)
+
+    def _parse_channel_sensors(self, entry: str, sensors: list, data_dict: dict) -> None:
+        """Add the values of sensors with a channel to data_dict."""
+        for sensor in sensors:
+            channel = _parse_value(sensor.get('channel'))
+            for detail in sensor:
+                value = None
+                if 'battery' in detail:
+                    name = f'{self.sensor_names[entry]["name"]}{MasterKeys.SEPARATOR}{MasterKeys.CHANNEL}{channel}'
+                    key = f'{name}{MasterKeys.BATTERY_EXTENTION}'
+                    value = self._battery_value(entry, sensor[detail])
+                else:
+                    key = self.http_data_struct.get(detail)
+                    if key:
+                        key = f'{key}{channel}'
+                        unit = sensor.get('unit') if 'temp' in detail else None
+                        value = _parse_value(sensor[detail], unit)
+                self._add_value(data_dict, detail, key, value)
+
+    def _battery_value(self, entry: str, text: str):
+        """Translate the raw battery value with the function defined for the sensor type."""
+        return getattr(self, self.sensor_names[entry]['batt_fn'])(_parse_value(text))
+
+    def _add_value(self, data_dict: dict, detail: str, key: str | None, value) -> None:
+        """Store value under key, log the detail if there is no key or no value."""
+        if key and value is not None:
+            data_dict.update({key: value})
+        else:
+            self.logger.info(f'Parsing for {detail=} not defined. {key=}, {value=}')
 
     @staticmethod
     def parse_new_version(data: dict) -> bool:

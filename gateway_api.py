@@ -124,48 +124,7 @@ class GatewayApi(object):
 
         # if IP address or port was not specified (None) then attempt to discover the device with a UDP broadcast
         if self.gw_config.ip_address is None or self.gw_config.port is None:
-            for attempt in range(self.gw_config.max_tries):
-                try:
-                    # discover devices on the local network, the result is a list of dicts in IP address order with each dict containing data for a unique discovered device
-                    self.device_list = self.discover()
-                except socket.error as e:
-                    self.logger.error(f'Unable to detect device IP address and port: {e} ({type(e)})')
-                    raise
-                else:
-                    # did we find any devices
-                    if len(self.device_list) > 0:
-                        # we have at least one, arbitrarily choose the first one found as the one to use
-                        disc_ip = self.device_list[0]['ip_address']
-                        disc_port = self.device_list[0]['port']
-                        # log the fact as well as what we found
-                        gw1000_str = ', '.join(
-                            [':'.join(['%s:%d' % (d['ip_address'], d['port'])]) for d in self.device_list]
-                        )
-                        if len(self.device_list) == 1:
-                            stem = f'{self.device_list[0]["model"]} was'
-                        else:
-                            stem = 'Multiple devices were'
-                        self.logger.info(
-                            f'{stem} found: {gw1000_str}. First one selected for plugin. To use dedicated one, define IP of dedicated Gateway in Plugin Setup.'
-                        )
-                        self.gw_config.ip_address = disc_ip
-                        self.gw_config.port = disc_port
-                        break
-                    else:
-                        # did not discover any device so log it
-                        if DebugLogConfig.api:
-                            self.logger.debug(
-                                f'Failed to detect device IP address and/or port after {(attempt + 1,)} attempts'
-                            )
-                        # do we try again or raise an exception
-                        if attempt < self.gw_config.max_tries - 1:
-                            # we still have at least one more try left so sleep and try again
-                            time.sleep(self.gw_config.retry_wait)
-                        else:
-                            # we've used all our tries, log it and raise an exception
-                            _msg = f'Failed to detect device IP address and/or port after {(attempt + 1,)} attempts'
-                            self.logger.error(_msg)
-                            raise GatewayIOError(_msg)
+            self._discover_on_startup()
 
         # Get my MAC address to use later if we have to rediscover. Within class GatewayApi the MAC address is stored as a bytestring.
         self.gw_config.mac = self.get_mac_address()
@@ -322,25 +281,33 @@ class GatewayApi(object):
             except socket.error as e:
                 self.logger.warning(f'Socket Error {e!r} occurred.')
                 raise
-            else:
-                try:
-                    self._check_response(response, self.API_COMMANDS['CMD_BROADCAST'])
-                except InvalidChecksum as e:
-                    if DebugLogConfig.api:
-                        self.logger.debug(f"Invalid response to command 'CMD_BROADCAST': {e}")
-                except UnknownApiCommand:
-                    raise
-                except Exception as e:
-                    self.logger.error(
-                        f"Unexpected exception occurred while checking response to command 'CMD_BROADCAST': {e}"
-                    )
-                else:
-                    device = self.decode_broadcast_response(response)
-                    if not any((d['mac'] == device['mac']) for d in result_list):
-                        device['model'] = self.get_model_from_ssid(device.get('ssid'))
-                        result_list.append(device)
+            if not self._is_valid_response(response, 'CMD_BROADCAST', "command 'CMD_BROADCAST'"):
+                continue
+            device = self.decode_broadcast_response(response)
+            if not any((d['mac'] == device['mac']) for d in result_list):
+                device['model'] = self.get_model_from_ssid(device.get('ssid'))
+                result_list.append(device)
         s.close()
         return result_list
+
+    def _is_valid_response(self, response: bytes, cmd: str, context: str) -> bool:
+        """Check a response and log why it is rejected.
+
+        :param context: description of the request used in the log messages
+        :raises UnknownApiCommand: the device does not know the command
+        """
+        try:
+            self._check_response(response, self.API_COMMANDS[cmd])
+        except InvalidChecksum as e:
+            if DebugLogConfig.api:
+                self.logger.debug(f'Invalid response to {context}: {e}')
+        except UnknownApiCommand:
+            raise
+        except Exception as e:
+            self.logger.error(f'Unexpected exception occurred while checking response to {context}: {e}')
+        else:
+            return True
+        return False
 
     @staticmethod
     def decode_broadcast_response(raw_data):
@@ -408,63 +375,86 @@ class GatewayApi(object):
         """
 
         # we will only rediscover if we first discovered
-        if self.ip_discovered:
-            # log that we are attempting re-discovery
-            self.logger.info(f'Attempting to re-discover {self.gw_config.model}...')
-            # attempt to discover up to self.max_tries times
-            for attempt in range(self.gw_config.max_tries):
-                # sleep before our attempt, but not if it's the first one
-                if attempt > 0:
-                    time.sleep(self.gw_config.retry_wait)
-                try:
-                    # discover devices on the local network, the result is a list of dicts in IP address order with each dict
-                    # containing data for a unique discovered device
-                    device_list = self.discover()
-                except socket.error as e:
-                    if DebugLogConfig.api:
-                        self.logger.debug(f'Failed attempt {attempt + 1} to detect any devices: {e} {type(e)}')
-                else:
-                    # did we find any devices
-                    if len(device_list) > 0:
-                        # we have at least one, log the fact as well as what we found
-                        gw1000_str = ', '.join(
-                            [':'.join(['%s:%d' % (d['ip_address'], d['port'])]) for d in device_list]
-                        )
-                        if len(device_list) == 1:
-                            stem = f'{device_list[0]["model"]} was'
-                        else:
-                            stem = 'Multiple devices were'
-                        self.logger.info(f'{stem} found at {gw1000_str}')
-                        # iterate over each candidate checking their MAC address against my mac property. This way we know we will be connecting to the device we were previously using.
-                        for device in device_list:
-                            # do the MACs match, if so we have our old device and we can exit the loop
-                            if self.gw_config.mac == device['mac']:
-                                self.gw_config.ip_address = device['ip_address']
-                                self.gw_config.port = device['port']
-                                break
-                        else:
-                            # we have exhausted the device list without a match so continue the outer loop if we have any attempts left
-                            continue
-                        # log the new IP address and port
-                        self.logger.info(
-                            f'{self.gw_config.model} at address {self.gw_config.ip_address}:{self.gw_config.port} will be used'
-                        )
-                        # return True indicating the re-discovery was successful
-                        return True
-                    else:
-                        if DebugLogConfig.api:
-                            self.logger.debug(f'Failed attempt {attempt + 1} to detect any devices')
-            else:
-                # we exhausted our attempts at re-discovery so log it
-                self.logger.info(
-                    f'Failed to detect original {self.gw_config.model} after {self.gw_config.max_tries} attempts'
-                )
-        else:
+        if not self.ip_discovered:
             # an IP address was specified, so we cannot go searching, log it
             if DebugLogConfig.api:
-                self.logger.debug("IP address specified in 'weewx.conf', re-discovery was not attempted")
-        # if we made it here re-discovery was unsuccessful so return False
+                self.logger.debug('IP address specified in the plugin settings, re-discovery was not attempted')
+            return False
+
+        self.logger.info(f'Attempting to re-discover {self.gw_config.model}...')
+        for attempt in range(self.gw_config.max_tries):
+            # sleep before our attempt, but not if it's the first one
+            if attempt > 0:
+                time.sleep(self.gw_config.retry_wait)
+            device_list = self._try_discover(attempt)
+            if not device_list:
+                continue
+            stem, found = self._describe_devices(device_list)
+            self.logger.info(f'{stem} found at {found}')
+            # the MAC address identifies the device we were previously using
+            device = next((d for d in device_list if d['mac'] == self.gw_config.mac), None)
+            if device is None:
+                continue
+            self.gw_config.ip_address = device['ip_address']
+            self.gw_config.port = device['port']
+            self.logger.info(
+                f'{self.gw_config.model} at address {self.gw_config.ip_address}:{self.gw_config.port} will be used'
+            )
+            return True
+
+        self.logger.info(f'Failed to detect original {self.gw_config.model} after {self.gw_config.max_tries} attempts')
         return False
+
+    def _try_discover(self, attempt: int) -> list:
+        """Run one discovery during re-discovery, return an empty list if nothing was found."""
+        try:
+            device_list = self.discover()
+        except socket.error as e:
+            if DebugLogConfig.api:
+                self.logger.debug(f'Failed attempt {attempt + 1} to detect any devices: {e} {type(e)}')
+            return []
+        if not device_list and DebugLogConfig.api:
+            self.logger.debug(f'Failed attempt {attempt + 1} to detect any devices')
+        return device_list
+
+    @staticmethod
+    def _describe_devices(device_list: list) -> tuple[str, str]:
+        """Return subject and address list of discovered devices for log messages."""
+        found = ', '.join('%s:%d' % (d['ip_address'], d['port']) for d in device_list)
+        stem = f'{device_list[0]["model"]} was' if len(device_list) == 1 else 'Multiple devices were'
+        return stem, found
+
+    def _discover_on_startup(self) -> None:
+        """Discover a device and use the first one found.
+
+        :raises GatewayIOError: no device was found
+        """
+        for attempt in range(self.gw_config.max_tries):
+            try:
+                # discover devices on the local network, the result is a list of dicts in IP address order with each dict containing data for a unique discovered device
+                self.device_list = self.discover()
+            except socket.error as e:
+                self.logger.error(f'Unable to detect device IP address and port: {e} ({type(e)})')
+                raise
+
+            if len(self.device_list) > 0:
+                # we have at least one, arbitrarily choose the first one found as the one to use
+                stem, found = self._describe_devices(self.device_list)
+                self.logger.info(
+                    f'{stem} found: {found}. First one selected for plugin. To use dedicated one, define IP of dedicated Gateway in Plugin Setup.'
+                )
+                self.gw_config.ip_address = self.device_list[0]['ip_address']
+                self.gw_config.port = self.device_list[0]['port']
+                return
+
+            if DebugLogConfig.api:
+                self.logger.debug(f'Failed to detect device IP address and/or port after {(attempt + 1,)} attempts')
+            if attempt < self.gw_config.max_tries - 1:
+                time.sleep(self.gw_config.retry_wait)
+            else:
+                _msg = f'Failed to detect device IP address and/or port after {(attempt + 1,)} attempts'
+                self.logger.error(_msg)
+                raise GatewayIOError(_msg)
 
     def update_sensor_id_data(self) -> None:
         """Update the Sensors object with current sensor ID data."""
@@ -938,6 +928,24 @@ class GatewayApi(object):
         # now return the parsed response
         return self.parser.parse_read_rain(response)
 
+    def _send_cmd_once(self, cmd: str, packet: bytes, attempt: int) -> tuple[bytes | None, bool]:
+        """Send a command packet once.
+
+        :return: the response (None if there was none) and whether it is valid
+        """
+        try:
+            response = self._send_cmd(packet)
+        except socket.timeout as e:
+            if DebugLogConfig.api:
+                self.logger.debug(f"Failed to obtain response to attempt {attempt + 1} to send command '{cmd}': {e}")
+            return None, False
+        except Exception as e:
+            if DebugLogConfig.api:
+                self.logger.debug(f"Failed attempt {attempt + 1} to send command '{cmd}':{e!r}")
+            return None, False
+        context = f"attempt {attempt + 1} to send command '{cmd}'"
+        return response, self._is_valid_response(response, cmd, context)
+
     def _send_cmd_with_retries(self, cmd: str, payload: bytes = b'') -> bytes:
         """Send an API command to the device with retries and return the response.
 
@@ -956,30 +964,11 @@ class GatewayApi(object):
         packet = self._build_cmd_packet(cmd, payload)
         response = None
         for attempt in range(self.gw_config.max_tries):
-            try:
-                response = self._send_cmd(packet)
-            except socket.timeout as e:
-                if DebugLogConfig.api:
-                    self.logger.debug(
-                        f"Failed to obtain response to attempt {attempt + 1} to send command '{cmd}': {e}"
-                    )
-            except Exception as e:
-                if DebugLogConfig.api:
-                    self.logger.debug(f"Failed attempt {attempt + 1} to send command '{cmd}':{e!r}")
-            else:
-                try:
-                    self._check_response(response, self.API_COMMANDS[cmd])
-                except InvalidChecksum as e:
-                    if DebugLogConfig.api:
-                        self.logger.debug(f"Invalid response to attempt {attempt + 1} to send command '{cmd}':{e}")
-                except UnknownApiCommand:
-                    raise
-                except Exception as e:
-                    self.logger.error(
-                        f"Unexpected exception occurred while checking response to attempt {attempt + 1} to send command '{cmd}':{e}"
-                    )
-                else:
-                    return response
+            received, valid = self._send_cmd_once(cmd, packet, attempt)
+            if valid:
+                return received
+            if received is not None:
+                response = received
 
             # sleep before our next attempt, but skip the sleep if we have just made our last attempt
             if attempt < self.gw_config.max_tries - 1:

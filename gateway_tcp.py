@@ -296,22 +296,27 @@ class TcpParser(object):
         # do we log unknown fields at info or leave at debug
         self.log_unknown_fields = self.gw_config.log_unknown_fields
 
+    @staticmethod
+    def _split_post_line(line: str) -> dict:
+        """Convert the posted line 'key=value&...' into a dict, numbers as int or float."""
+        result = {}
+        if ':' not in line or '&' not in line:
+            return result
+        for item in line.split('&'):
+            key, value = item.split('=', 1)
+            try:
+                value = float(value)
+                if value % 1 == 0:
+                    value = int(value)
+            except ValueError:
+                value = value.lstrip()
+            result[key] = value
+        return result
+
     def parse_live_data(self, data, client_ip):
         """Parse the ecowitt data and add it to a dictionary."""
 
-        # convert string to dict
-        raw_data_dict = {}
-        line = data.splitlines()[0]
-        if ':' in line and '&' in line:
-            for item in line.split('&'):
-                key, value = item.split('=', 1)
-                try:
-                    value = float(value)
-                    if value % 1 == 0:
-                        value = int(value)
-                except ValueError:
-                    value = value.lstrip()
-                raw_data_dict[key] = value
+        raw_data_dict = self._split_post_line(data.splitlines()[0])
         raw_data_dict.update({'client_ip': client_ip})
 
         # Harmonize key names and convert into metric units
