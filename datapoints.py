@@ -400,8 +400,16 @@ class DataPoints:
     OUTDEWPT: tuple = (f'out{MasterKeys.DEWPT}', 'Taupunkt Außen', '°C')
     OUTFROSTPT: tuple = (f'out{MasterKeys.FROSTPT}', 'Frostpunkt Außen', '°C')
     OUTABSHUM: tuple = (f'out{MasterKeys.ABSHUM}', 'Absolute Luftfeuchtigkeit Außen', '')
-    RESET: tuple = ('reset', 'Reset', None)
-    REBOOT: tuple = ('reboot', 'Reboot', None)
+    RESET: tuple = (
+        'reset',
+        'Setzt das Gateway zurück (Reset), wenn das Item auf True gesetzt wird; das Item springt danach auf False zurück',
+        'True/False',
+    )
+    REBOOT: tuple = (
+        'reboot',
+        'Startet das Gateway neu, wenn das Item auf True gesetzt wird; das Item springt danach auf False zurück',
+        'True/False',
+    )
     FEELS_LIKE: tuple = ('feelslike', 'Gefühlte Temperatur', '°C')
     SENSOR_WARNING: tuple = ('sensor_warning', 'Sensorwarnung', 'True/False')
     BATTERY_WARNING: tuple = ('battery_warning', 'Batteriewarnung', 'True/False')
@@ -705,7 +713,8 @@ def update_user_doc():
     ]
 
     for key in attributes_dict:
-        attribute_list.append(f'- {key}: {attributes_dict[key][0]} [{attributes_dict[key][1]}]\n')
+        description = attributes_dict[key][0].replace('*', '\\*')  # a bare asterisk starts emphasis in rst
+        attribute_list.append(f'- {key}: {description} [{attributes_dict[key][1]}]\n')
         attribute_list.append('\n')
 
     with open(DOC_FILE_NAME, 'r', encoding='utf-8') as file:
