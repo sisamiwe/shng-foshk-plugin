@@ -123,10 +123,6 @@ class Foshk(SmartPlugin):
         # the gateway may be slow or missing, so do not wait for it here
         self.scheduler_add('connect', self._connect, cycle=CONNECT_CYCLE, offset=0)
 
-        # let the plugin change the state of pause_item
-        if self._pause_item:
-            self._pause_item(False, self.get_fullname())
-
     def stop(self):
         """Stop method for the plugin"""
 
