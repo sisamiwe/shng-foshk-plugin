@@ -38,9 +38,12 @@ from .webif import WebInterface
 
 from .config import DebugLogConfig, GatewayConfig
 from .datapoints import DataPoints
-from .exceptions import GatewayConnectError, GatewayIOError
+from .exceptions import GatewayConnectError, GatewayIOError, UnknownApiCommand
 from .gateway_driver import GatewayDriver
 from .utility import is_port_valid
+
+# seconds between the attempts to connect to the gateway
+CONNECT_CYCLE = 60
 
 
 class Foshk(SmartPlugin):
@@ -58,9 +61,11 @@ class Foshk(SmartPlugin):
         # define variables and attributes
         self._data_lock = threading.RLock()  # serialises processing of received data
         self.data_dict = dict()  # dict to hold all live data gotten from weather station gateway via post, api and http
-        self.gateway = None  # driver object
+        self.gateway: GatewayDriver | None = None  # driver object, None until the gateway answered for the first time
+        self._connect_lock = threading.Lock()  # only one attempt to connect at a time
+        self._outage_reported = False
         self.alive = False  # plugin alive
-        self.pickle_filepath = f'{os.getcwd()}/var/plugin_data/{self.get_fullname()}'
+        self.pickle_filepath = os.path.join(self.get_sh().get_vardir(), 'plugin_data', self.get_fullname())
         self.shtime = Shtime.get_instance()
 
         # get the parameters for the plugin (as defined in metadata plugin.yaml):
@@ -106,18 +111,6 @@ class Foshk(SmartPlugin):
         # init Config Classes
         self.gw_config = GatewayConfig(**gateway_config)
 
-        # get a GatewayDriver object
-        try:
-            self.logger.debug('Start interrogating.....')
-            self.gateway = GatewayDriver(plugin_instance=self)
-            self.logger.debug(
-                f'Interrogating {self.gateway.gateway_model} at {self.gateway.ip_address}:{self.gateway.port}'
-            )
-        except (GatewayConnectError, GatewayIOError) as e:
-            self.logger.error(f'Unable to connect to device {self.gw_config.ip_address}: {e}')
-            self._init_complete = False
-            return
-
         self.init_webinterface(WebInterface)
 
     def run(self):
@@ -125,30 +118,10 @@ class Foshk(SmartPlugin):
 
         self.logger.debug('Run method called')
 
-        # add scheduler
-        self.scheduler_add(
-            'poll_api',
-            self.gateway.get_current_api_data,
-            cycle=self.gw_config.api_data_cycle,
-            cron=self.gw_config.api_data_crontab,
-        )
-        if self.gw_config.fw_check_crontab is not None:
-            self.scheduler_add(
-                'check_fw_update', self.is_firmware_update_available, cron=self.gw_config.fw_check_crontab
-            )
-
-        if self.gateway.http:
-            self.scheduler_add(
-                'poll_http', self._poll_http, cycle=self.gw_config.api_data_cycle, cron=self.gw_config.api_data_crontab
-            )
-
         self.alive = True
 
-        try:
-            self.gateway.run()
-            self._update_gateway_meta_data()
-        except GatewayIOError as e:
-            self.logger.error(f'Gateway did not answer during start: {e}')
+        # the gateway may be slow or missing, so do not wait for it here
+        self.scheduler_add('connect', self._connect, cycle=CONNECT_CYCLE, offset=0)
 
         # let the plugin change the state of pause_item
         if self._pause_item:
@@ -157,10 +130,87 @@ class Foshk(SmartPlugin):
     def stop(self):
         """Stop method for the plugin"""
 
-        self.alive = False
-        self.scheduler_remove_all()
-        self.gateway.stop()
-        self.gateway.save_all_relevant_data()
+        with self._data_lock:
+            self.alive = False
+            self.scheduler_remove_all()
+            gateway = self.gateway
+        if gateway is not None:
+            gateway.stop()
+            gateway.save_all_relevant_data()
+
+    def _connect(self) -> None:
+        """
+        Connect to the gateway and start polling
+
+        Called cyclically until the gateway answers.
+        """
+
+        if not self._connect_lock.acquire(blocking=False):
+            return  # the previous attempt is still waiting for an answer
+        try:
+            if self.alive:
+                self._try_connect()
+        finally:
+            self._connect_lock.release()
+
+    def _try_connect(self) -> None:
+        """Do one attempt to connect to the gateway, an outage is reported only once"""
+
+        configured_address = self.gw_config.ip_address, self.gw_config.port
+        try:
+            gateway = self.gateway or GatewayDriver(plugin_instance=self)
+            meta_data = self._read_gateway_meta_data(gateway)
+            self._start_upload(gateway)
+        except (GatewayConnectError, GatewayIOError) as e:
+            if self.gateway is None:
+                # forget a discovered address, the next attempt has to search again
+                self.gw_config.ip_address, self.gw_config.port = configured_address
+            if self._outage_reported:
+                self.logger.debug(f'Gateway still not reachable: {e}')
+            else:
+                self._outage_reported = True
+                self.logger.warning(
+                    f'Gateway {configured_address[0] or ""} not reachable, trying again every {CONNECT_CYCLE} s: {e}'
+                )
+            return
+
+        with self._data_lock:
+            if not self.alive:
+                # stopped in the meantime
+                gateway.stop()
+                return
+            self.gateway = gateway
+            self.scheduler_remove('connect')
+            self._add_poll_schedulers(gateway)
+
+        self._outage_reported = False
+        self.logger.info(f'Connected to {gateway.gateway_model} at {gateway.ip_address}:{gateway.port}')
+        self.process_data('api', meta_data)
+
+    def _start_upload(self, gateway: GatewayDriver) -> None:
+        """Let the gateway upload its data, if this is configured"""
+
+        try:
+            gateway.run()
+        except UnknownApiCommand as e:
+            self.logger.warning(f'The gateway does not support the upload of data: {e}')
+
+    def _add_poll_schedulers(self, gateway: GatewayDriver) -> None:
+        """Add the jobs which request data from the gateway"""
+
+        cycle, cron = self.gw_config.api_data_cycle, self.gw_config.api_data_crontab
+        self.scheduler_add('poll_api', gateway.get_current_api_data, cycle=cycle, cron=cron)
+
+        if self.gw_config.fw_check_crontab is not None:
+            self.scheduler_add(
+                'check_fw_update', self.is_firmware_update_available, cron=self.gw_config.fw_check_crontab
+            )
+
+        if gateway.http:
+            self.scheduler_add('poll_http', self._poll_http, cycle=cycle, cron=cron)
+        elif http_items := self.get_item_list(filter_key='source', filter_value='http'):
+            paths = ', '.join(item.property.path for item in http_items)
+            self.logger.warning(f'The gateway does not support http requests, these items get no values: {paths}')
 
     def parse_item(self, item):
         """
@@ -190,14 +240,9 @@ class Foshk(SmartPlugin):
             # define data_source
             if self.has_iattr(item.conf, 'foshk_datasource'):
                 foshk_datasource = (self.get_iattr_value(item.conf, 'foshk_datasource')).lower()
-                if foshk_datasource == 'post' and not self.gateway.tcp:
+                if foshk_datasource == 'post' and not self.gw_config.post_server_cycle:
                     self.logger.warning(
                         f" Item {item.path()} should use datasource {foshk_datasource} as per item.yaml, but 'ECOWITT'-protocol not enabled. Item ignored"
-                    )
-                    return
-                elif foshk_datasource == 'http' and not self.gateway.http:
-                    self.logger.warning(
-                        f' Item {item.path()} should use datasource {foshk_datasource} as per item.yaml, but gateway does not support http requests. Item ignored'
                     )
                     return
 
@@ -256,17 +301,15 @@ class Foshk(SmartPlugin):
         if self.get_item_list(filter_key='source', filter_value='http'):
             self.gateway.get_current_http_data()
 
-    def _update_gateway_meta_data(self) -> None:
-        """Generates as paket with meta information of connected gateway and starts item update"""
+    @staticmethod
+    def _read_gateway_meta_data(gateway: GatewayDriver) -> dict:
+        """Read the meta information of the connected gateway"""
 
-        data = dict()
-        data[DataPoints.MODEL[0]] = self.gateway_model
-        data[DataPoints.FREQ[0]] = self.system_parameters.get('frequency')
-        data[DataPoints.FIRMWARE[0]] = self.firmware_version
-        if DebugLogConfig.main_class:
-            self.logger.debug(f'meta_data {data=}')
-        self._update_data_dict(data=data, source='api')
-        self._update_item_values(data=data, source='api')
+        return {
+            DataPoints.MODEL[0]: gateway.gateway_model,
+            DataPoints.FREQ[0]: gateway.api.get_system_params().get('frequency'),
+            DataPoints.FIRMWARE[0]: gateway.firmware_version,
+        }
 
     def process_data(self, source: str, data: dict) -> None:
         """
@@ -386,37 +429,48 @@ class Foshk(SmartPlugin):
         with self._data_lock:
             return {key: dict(values) for key, values in self.data_dict.items()}
 
+    def _connected_gateway(self) -> GatewayDriver:
+        """
+        Return the driver of the gateway
+
+        :raises GatewayIOError: the gateway has not answered yet
+        """
+
+        if self.gateway is None:
+            raise GatewayIOError('no connection to the gateway yet')
+        return self.gateway
+
     def reboot(self):
         """Reboot device"""
 
-        return self.gateway.reboot()
+        return self._connected_gateway().reboot()
 
     def reset(self):
         """Reset device"""
 
-        return self.gateway.reset()
+        return self._connected_gateway().reset()
 
     def is_firmware_update_available(self):
         """Check, if firmware update is available"""
 
-        return self.gateway.is_firmware_update_available()
+        return self._connected_gateway().is_firmware_update_available()
 
     def update_firmware(self):
         """Run firmware update"""
 
-        return self.gateway.update_firmware()
+        return self._connected_gateway().update_firmware()
 
     @property
     def gateway_model(self) -> str:
-        return self.gateway.gateway_model
+        return self._connected_gateway().gateway_model
 
     @property
     def firmware_version(self) -> str:
-        return self.gateway.firmware_version
+        return self._connected_gateway().firmware_version
 
     @property
     def system_parameters(self) -> dict:
-        return self.gateway.api.get_system_params()
+        return self._connected_gateway().api.get_system_params()
 
     @property
     def log_level(self) -> int:

@@ -1,10 +1,24 @@
-foshk
-=====
+.. index:: Plugins; priv_foshk
+.. index:: priv_foshk
+
+==========
+priv_foshk
+==========
+
+.. image:: webif/static/img/plugin_logo.png
+   :alt: plugin logo
+   :width: 300px
+   :align: left
+
+Das Plugin liest Wetterstationen von Fine Offset (Foshk), die auch unter Namen wie Ecowitt oder Froggit verkauft werden,
+über ihr Gateway aus.
+
+|
 
 Anforderungen
 -------------
 
-Benötigt wird eine ein Gateway von `Fine Offset Electronics <https://www.foshk.com >`_ das 
+Benötigt wird ein Gateway von `Fine Offset Electronics <https://www.foshk.com>`_, das
 eine kompatible API zur Verfügung stellt um Daten auszulesen.
 
 Das Plugin bietet die Möglichkeit, die Wetterdaten direkt über die API zu lesen oder die Daten 
@@ -16,7 +30,7 @@ Hardware
 
 Wetterstation = Gateway + Sensor(en)
 
-Kompatible Geräte werden von FOSK über Ecowitt vertrieben oder werden von anderen Firmen unter eigenem Namen vertrieben.
+Kompatible Geräte werden von Foshk über Ecowitt vertrieben oder werden von anderen Firmen unter eigenem Namen vertrieben.
 In Deutschland beispielsweise von der Firma Froggit.
 
 Die Sensoren senden in festgelegten Zeitabständen per Funk ihre Messwerte. Diese werden dann von einem Gateway 
@@ -31,8 +45,8 @@ Die Zuordnung eines Sensors in der Wetterstation wird anhand des eingestellten K
 So können mehrere Sensoren ihre Daten für den gleichen Kanal senden aber in der Wetterstation auf Basis ihrer ID verwendet oder 
 ausgeschlossen werden.
 Sind also für eine Sensorart alle Kanäle in der Wetterstation belegt, so muß eine weitere Wetterstation installiert werden um weitere
-Sensoren auswerten zu können. Diese Auswertung funktioniert mit dem vorliegenden Plugin derzeit nicht weil es nicht für 
-Multi-Instanz-Fähigkeit getestet wurde.
+Sensoren auswerten zu können. Für jedes Gateway wird dann eine eigene Instanz des Plugins konfiguriert. Der Betrieb mit
+mehreren Gateways wurde noch nicht getestet.
 
 Mit dem vorliegenden Plugin wurden GW1000 und WH2650 sowie Froggit DP2000 mit DP1100 7-in-1 Sensor (entspricht GW2000 mit WS90) getestet.
 Es sollte aber auch das GW1100 funktionieren und nachfolgende Geräte auf gleichem API.
@@ -48,7 +62,11 @@ Froggit WH6000 Pro oder WH5500 sind **nicht** kompatibel mit dem Ecowitt Protoko
 Konfiguration
 -------------
 
-Informationen über Plugin Parameter sind unter :doc:`/plugins_doc/config/foshk` beschrieben.
+Informationen über Plugin Parameter sind unter :doc:`/plugins_doc/config/priv_foshk` beschrieben.
+
+Das Plugin verbindet sich nach dem Start von SmartHomeNG mit dem Gateway. Ist das Gateway nicht erreichbar, steht eine
+Warnung im Log und das Plugin versucht es jede Minute erneut. Ein Neustart ist nicht nötig. Items mit der Datenquelle
+``http`` bekommen keine Werte, wenn das Gateway diese Schnittstelle nicht hat. Auch das meldet eine Warnung im Log.
 
 
 Foshk Item-Attribute
@@ -62,17 +80,17 @@ Nachfolgend eine Auflistung der möglichen Attribute für das Plugin im Format: 
 
 - air_pressure_rel: Relativer Luftdruck [hpa]
 
-- air_pressure_rel_diff_1h: Unterschied im Luftdruck innerhalb der letzten Stunde *Berechnung im Plugin [hPa]
+- air_pressure_rel_diff_1h: Unterschied im Luftdruck innerhalb der letzten Stunde \*Berechnung im Plugin [hPa]
 
-- air_pressure_rel_diff_3h: Unterschied im Luftdruck innerhalb der letzten 3 Stunden *Berechnung im Plugin [hPa]
+- air_pressure_rel_diff_3h: Unterschied im Luftdruck innerhalb der letzten 3 Stunden \*Berechnung im Plugin [hPa]
 
-- air_pressure_rel_trend_1h: Trend des Luftdrucks innerhalb der letzten Stunde *Berechnung im Plugin [-]
+- air_pressure_rel_trend_1h: Trend des Luftdrucks innerhalb der letzten Stunde \*Berechnung im Plugin [-]
 
-- air_pressure_rel_trend_3h: Trend des Luftdrucks innerhalb der letzten 3 Stunden *Berechnung im Plugin [-]
+- air_pressure_rel_trend_3h: Trend des Luftdrucks innerhalb der letzten 3 Stunden \*Berechnung im Plugin [-]
 
 - battery_warning: Batteriewarnung [True/False]
 
-- cloud_ceiling: Wolkenhöhe *Berechnung im Plugin [m]
+- cloud_ceiling: Wolkenhöhe \*Berechnung im Plugin [m]
 
 - co2: Aktueller CO2 Meßwert des CO2 Sensors [Vol%]
 
@@ -92,7 +110,7 @@ Nachfolgend eine Auflistung der möglichen Attribute für das Plugin im Format: 
 
 - gustspeed: Böengeschwindigkeit [m/s]
 
-- gustspeed_avg10m: Durchschnittliche Windböen der letzten 10min *Berechnung im Plugin [m/s]
+- gustspeed_avg10m: Durchschnittliche Windböen der letzten 10min \*Berechnung im Plugin [m/s]
 
 - heap_free: verfügbarer Speicher [-]
 
@@ -346,15 +364,15 @@ Nachfolgend eine Auflistung der möglichen Attribute für das Plugin im Format: 
 
 - storm_warning: Sturmwarnung [True/False]
 
-- sun_duration_day: Sonnenstunden am aktuellen Tag *Berechnung im Plugin [h]
+- sun_duration_day: Sonnenstunden am aktuellen Tag \*Berechnung im Plugin [h]
 
-- sun_duration_hour: Sonnenminuten in der aktuellen Stunde *Berechnung im Plugin [min]
+- sun_duration_hour: Sonnenminuten in der aktuellen Stunde \*Berechnung im Plugin [min]
 
-- sun_duration_month: Sonnenstunden im aktuellen Monat *Berechnung im Plugin [h]
+- sun_duration_month: Sonnenstunden im aktuellen Monat \*Berechnung im Plugin [h]
 
-- sun_duration_week: Sonnenstunden in der aktuellen Woche *Berechnung im Plugin [h]
+- sun_duration_week: Sonnenstunden in der aktuellen Woche \*Berechnung im Plugin [h]
 
-- sun_duration_year: Sonnenstunden im aktuellen Jahr *Berechnung im Plugin [h]
+- sun_duration_year: Sonnenstunden im aktuellen Jahr \*Berechnung im Plugin [h]
 
 - temp01: Temperatur [°C]
 
@@ -396,9 +414,9 @@ Nachfolgend eine Auflistung der möglichen Attribute für das Plugin im Format: 
 
 - uvi: UV-Index [0-15]
 
-- weather_forecast_txt: Beschreibung des Wetterausblicks als Text *Berechnung im Plugin [-]
+- weather_forecast_txt: Beschreibung des Wetterausblicks als Text \*Berechnung im Plugin [-]
 
-- weather_txt: Beschreibung des aktuellen Wetters als Text *Berechnung im Plugin [-]
+- weather_txt: Beschreibung des aktuellen Wetters als Text \*Berechnung im Plugin [-]
 
 - weatherstation_warning: Warnung der Wetterstation [True/False]
 
@@ -540,17 +558,17 @@ Nachfolgend eine Auflistung der möglichen Attribute für das Plugin im Format: 
 
 - winddir: Windrichtung [360°]
 
-- winddir_avg10m: Durchschnittliche Windrichtung der letzten 10min *Berechnung im Plugin [360°]
+- winddir_avg10m: Durchschnittliche Windrichtung der letzten 10min \*Berechnung im Plugin [360°]
 
-- winddir_txt: Windrichtung als Richtungstext *Berechnung im Plugin [-]
+- winddir_txt: Windrichtung als Richtungstext \*Berechnung im Plugin [-]
 
 - windspeed: Windgeschwindigkeit [m/s]
 
-- windspeed_avg10m: Durchschnittliche Windgeschwindigkeit der letzten 10min *Berechnung im Plugin [m/s]
+- windspeed_avg10m: Durchschnittliche Windgeschwindigkeit der letzten 10min \*Berechnung im Plugin [m/s]
 
-- windspeed_bft: Windgeschwindigkeit auf der Beaufort Skala *Berechnung im Plugin [-]
+- windspeed_bft: Windgeschwindigkeit auf der Beaufort Skala \*Berechnung im Plugin [-]
 
-- windspeed_bft_txt: Windgeschwindigkeit auf der Beaufort Skala als Text *Berechnung im Plugin [-]
+- windspeed_bft_txt: Windgeschwindigkeit auf der Beaufort Skala als Text \*Berechnung im Plugin [-]
 
 - wn26_batt: Batteriestatus für Pool Thermometer [-]
 
@@ -728,8 +746,8 @@ Die API, um über Port 45000 aus einer Wetterstation die Messwerte auszulesen, i
 Die lokale HTTP-Schnittstelle (GW1100, GW2000) ist hier beschrieben:
 `HTTP API interface Protocol V1.0.6 <https://oss.ecowitt.net/uploads/20260114/HTTP%20API%20interface%20Protocol%20(Generic)-(V1.0.6-2026-1-14)%20.pdf>`_
 
-Im englischsprachigem WXforum werden im Thread 'Fine Offset (FOSHK) Weather Stations i.e. consoles, sensors and clones
-<https://www.wxforum.net/index.php?topic=40730.0>'_ die verschiedenen Wetterstationen und Sensoren von unterschiedlichen Lieferanten
+Im englischsprachigem WXforum werden im Thread `Fine Offset (FOSHK) Weather Stations i.e. consoles, sensors and clones
+<https://www.wxforum.net/index.php?topic=40730.0>`_ die verschiedenen Wetterstationen und Sensoren von unterschiedlichen Lieferanten
 mit gleicher Hardware verglichen.
 
 Solarradiation, UV, UVi, Helligkeit: Was liefert der Sensor wirklich?

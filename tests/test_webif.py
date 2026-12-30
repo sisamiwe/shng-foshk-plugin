@@ -73,6 +73,12 @@ def test_page_is_shown_if_the_gateway_stops_answering(webif):
     webif.plugin.gateway.api.get_custom_params.assert_not_called()
 
 
+def test_page_is_shown_before_the_gateway_answered(webif):
+    webif.plugin.gateway = None
+
+    assert 'Das Gateway hat noch nicht geantwortet.' in webif.index()
+
+
 def test_update_data_contains_items_and_received_data(webif):
     data = json.loads(webif.get_data_html('live'))
 

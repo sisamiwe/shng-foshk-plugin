@@ -75,6 +75,7 @@ class WebInterface(SmartPluginWebIf):
         """
         items = sorted(self.plugin.get_item_list(), key=lambda item: item.property.path.lower())
         tmpl = self.tplenv.get_template('index.html')
+        gateway = self.plugin.gateway  # None until the gateway answered for the first time
 
         return tmpl.render(
             p=self.plugin,
@@ -83,9 +84,9 @@ class WebInterface(SmartPluginWebIf):
             item_count=len(items),
             data=self.plugin.get_data_snapshot(),
             sources=self._sources(),
-            sensors=self.plugin.gateway.api.sensors.get_connected_addresses(),
+            sensors=gateway.api.sensors.get_connected_addresses() if gateway else [],
             sections=self._gateway_sections(),
-            maintenance=self._maintenance_rows() if self.plugin.log_level <= 20 else None,
+            maintenance=self._maintenance_rows() if gateway and self.plugin.log_level <= 20 else None,
             message=MESSAGES.get((action, result)),
             csrf_token=self._csrf_token,
         )
@@ -152,6 +153,8 @@ class WebInterface(SmartPluginWebIf):
     def _sources(self) -> list:
         """Return the data sources in use"""
         gateway = self.plugin.gateway
+        if gateway is None:
+            return ['api']
         return ['api'] + [source for source, active in (('post', gateway.tcp), ('http', gateway.http)) if active]
 
     def _gateway_sections(self) -> list:
@@ -161,6 +164,9 @@ class WebInterface(SmartPluginWebIf):
         :return: list of dicts with title, rows of (name, value) and error
         """
         gateway = self.plugin.gateway
+        if gateway is None:
+            error = self.translate('Das Gateway hat noch nicht geantwortet.')
+            return [{'title': 'Gateway', 'rows': [], 'error': error}]
         api = gateway.api
 
         def details():

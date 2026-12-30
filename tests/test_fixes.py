@@ -6,7 +6,7 @@ import pytest
 
 from plugins.priv_foshk import Foshk
 from plugins.priv_foshk.config import GatewayConfig
-from plugins.priv_foshk.exceptions import GatewayConnectError, GatewayIOError
+from plugins.priv_foshk.exceptions import GatewayIOError
 from plugins.priv_foshk.gateway_api import ApiParser
 from plugins.priv_foshk.gateway_device import GatewayDevice
 from plugins.priv_foshk.gateway_driver import GatewayDriver
@@ -32,19 +32,19 @@ def device(plugin):
     return device
 
 
-def test_unreachable_gateway_ends_the_initialisation(monkeypatch):
-    def connect(plugin_instance):
-        raise GatewayConnectError('timeout')
-
+def test_initialisation_does_not_contact_the_gateway(monkeypatch):
+    connect = MagicMock()
     monkeypatch.setattr('plugins.priv_foshk.GatewayDriver', connect)
     monkeypatch.setattr('plugins.priv_foshk.Shtime', MagicMock())
     parameters = {'Gateway_IP': '192.0.2.1', 'Gateway_Port': 45000, 'Gateway_Poll_Cycle': 20, 'Ecowitt_Data_Cycle': 0}
     monkeypatch.setattr(Foshk, 'get_parameter_value', lambda self, name: parameters.get(name), raising=False)
     monkeypatch.setattr(Foshk, 'get_fullname', lambda self: 'foshk')
-    monkeypatch.setattr(Foshk, 'get_sh', lambda self: MagicMock())
+    monkeypatch.setattr(Foshk, 'get_sh', lambda self: MagicMock(**{'get_vardir.return_value': 'var'}))
+    monkeypatch.setattr(Foshk, 'init_webinterface', MagicMock())
     monkeypatch.setattr(Foshk, 'logger', logging.getLogger('test_foshk'), raising=False)
 
-    assert Foshk()._init_complete is False
+    assert Foshk().gateway is None
+    connect.assert_not_called()
 
 
 @pytest.mark.parametrize('state, critical', [('OK', False), ('DC', False), (None, False), ('low', True)])

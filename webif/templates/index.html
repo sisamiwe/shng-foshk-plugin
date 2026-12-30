@@ -55,10 +55,10 @@
   <tbody>
     <tr>
       <td class="py-1"><strong>{{ _('Gateway-Modell') }}</strong></td>
-      <td class="py-1">{{ p.gateway.gateway_model }}</td>
+      <td class="py-1">{{ p.gw_config.model or '-' }}</td>
       <td class="py-1" width="50px"></td>
       <td class="py-1"><strong>{{ _('Adresse') }}</strong></td>
-      <td class="py-1">{{ p.gateway.ip_address }}:{{ p.gateway.port }}</td>
+      <td class="py-1">{{ p.gw_config.ip_address or '-' }}:{{ p.gw_config.port or '-' }}</td>
       <td class="py-1" width="50px"></td>
     </tr>
     <tr>

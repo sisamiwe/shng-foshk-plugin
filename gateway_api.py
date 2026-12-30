@@ -434,8 +434,7 @@ class GatewayApi(object):
                 # discover devices on the local network, the result is a list of dicts in IP address order with each dict containing data for a unique discovered device
                 self.device_list = self.discover()
             except socket.error as e:
-                self.logger.error(f'Unable to detect device IP address and port: {e} ({type(e)})')
-                raise
+                raise GatewayIOError(f'Unable to detect device IP address and port: {e!r}') from e
 
             if len(self.device_list) > 0:
                 # we have at least one, arbitrarily choose the first one found as the one to use
@@ -453,7 +452,6 @@ class GatewayApi(object):
                 time.sleep(self.gw_config.retry_wait)
             else:
                 _msg = f'Failed to detect device IP address and/or port after {(attempt + 1,)} attempts'
-                self.logger.error(_msg)
                 raise GatewayIOError(_msg)
 
     def update_sensor_id_data(self) -> None:
@@ -1030,7 +1028,8 @@ class GatewayApi(object):
                     self.logger.debug(f"Received response '{bytes_to_hex(response)}'")
                 return response
             except socket.error as e:
-                self.logger.warning(f'Socket Error {e!r} occurred.')
+                # the caller repeats the command and reports a final failure
+                self.logger.info(f'Socket Error {e!r} occurred.')
                 raise
             except Exception as e:
                 self.logger.warning(f'Error {e!r} occurred.')
